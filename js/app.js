@@ -747,6 +747,7 @@ const App = {
         linkedRem.note = t.note || '';
         linkedRem.roleId = t.roleId;
         linkedRem.q = t.q || 2;
+        if (t.isGoalSubtask) linkedRem.isGoalSubtask = true;
         linkedRem.activatedTaskId = null;
         linkedRem.done = false;
         if (Store.state.deleted) {
@@ -755,25 +756,42 @@ const App = {
         }
       } else {
         Store.state.reminders.push({
-          id: 'c_' + Date.now(),
+          id: (t.isGoalSubtask ? 'c_goal_' : 'c_') + Date.now(),
           date: newDate,
           title: t.title,
           note: t.note || '',
           roleId: t.roleId || Store.state.roles[0].id,
           q: Number(t.q) || 2,
+          isGoalSubtask: Boolean(t.isGoalSubtask),
           activatedTaskId: null,
           done: false,
           createdAt: Date.now()
         });
       }
     } else {
-      // Data dzisiejsza lub wcześniejsza — zostaje na liście z nową datą
+      // Data dzisiejsza lub wcześniejsza — zostaje na liście z nową datą oraz zapisuje się w Kalendarzu
       t.scheduledDate = newDate;
+      t.fromCalendarDate = newDate;
       t.delayDays = Math.max(0, D.diff(today, newDate));
       t.year = newYear;
       if (linkedRem) {
         linkedRem.date = newDate;
-        t.fromCalendarDate = newDate;
+        if (t.isGoalSubtask) linkedRem.isGoalSubtask = true;
+      } else {
+        const newRemId = (t.isGoalSubtask ? 'c_goal_' : 'c_') + Date.now();
+        t.remId = newRemId;
+        Store.state.reminders.push({
+          id: newRemId,
+          date: newDate,
+          title: t.title,
+          note: t.note || '',
+          roleId: t.roleId || Store.state.roles[0].id,
+          q: Number(t.q) || 2,
+          isGoalSubtask: Boolean(t.isGoalSubtask),
+          activatedTaskId: t.id,
+          done: false,
+          createdAt: Date.now()
+        });
       }
     }
 
@@ -2251,22 +2269,40 @@ const App = {
     const q = parseInt(form.q?.value, 10) || 2;
     const targetYear = parseInt(targetDate.slice(0, 4), 10) || Store.state.year;
 
+    const nowTs = Date.now();
+    const remId = 'c_goal_' + nowTs;
+
     if (targetDate <= today) {
+      const taskId = 't_goal_' + nowTs;
+      Store.state.reminders.push({
+        id: remId,
+        date: targetDate,
+        title,
+        note: '',
+        roleId,
+        q,
+        isGoalSubtask: true,
+        activatedTaskId: taskId,
+        done: false,
+        createdAt: nowTs
+      });
       Store.state.tasks.push({
-        id: 't_goal_' + Date.now(),
+        id: taskId,
+        remId,
         title,
         note: '',
         roleId,
         q,
         scheduledDate: targetDate,
+        fromCalendarDate: targetDate,
         isGoalSubtask: true,
         delayDays: Math.max(0, D.diff(today, targetDate)),
         year: targetYear,
-        createdAt: Date.now()
+        createdAt: nowTs
       });
     } else {
       Store.state.reminders.push({
-        id: 'c_goal_' + Date.now(),
+        id: remId,
         date: targetDate,
         title,
         note: '',
@@ -2275,7 +2311,7 @@ const App = {
         isGoalSubtask: true,
         activatedTaskId: null,
         done: false,
-        createdAt: Date.now()
+        createdAt: nowTs
       });
     }
 
@@ -2296,26 +2332,70 @@ const App = {
     this.renderAll();
   },
 
+  cycleReminderQ(remId) {
+    const rem = (Store.state.reminders || []).find(r => r.id === remId);
+    if (!rem) return;
+    rem.q = ((rem.q || 2) % 4) + 1;
+    this.save();
+    this.renderAll();
+  },
+
+  doneGoalSubtaskReminder(remId) {
+    const rem = (Store.state.reminders || []).find(r => r.id === remId);
+    if (!rem) return;
+    rem.done = true;
+    const today = this.today();
+    const now = new Date();
+    const stamp = `${today} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    Store.state.archive.unshift({
+      id: 'ar_' + Date.now(),
+      title: rem.title,
+      origTitle: rem.title,
+      note: rem.note || '',
+      roleId: rem.roleId,
+      q: rem.q || 2,
+      scheduledDate: rem.date || today,
+      isGoalSubtask: true,
+      remId: rem.id,
+      fromCalendarDate: rem.date || today,
+      doneDay: today,
+      delayDays: 0,
+      doneAt: stamp,
+      year: Store.state.year,
+      createdAt: Date.now()
+    });
+    this.save();
+    this.renderAll();
+  },
+
   renderGoalSubtasks() {
     const today = this.today();
     (Store.state.roles || []).forEach(r => {
       const box = document.getElementById(`goalSubtasksList_${r.id}`);
       if (!box) return;
 
-      const activeSubs = (Store.state.tasks || [])
-        .filter(t => t.roleId === r.id && t.isGoalSubtask)
-        .map(t => ({
-          kind: 'task',
-          id: t.id,
-          title: t.title,
-          note: t.note || '',
-          date: t.scheduledDate || today,
-          q: t.q || 2,
-          delay: Math.max(0, D.diff(today, t.scheduledDate || today))
-        }));
+      const roleTasks = (Store.state.tasks || []).filter(t => t.roleId === r.id && t.isGoalSubtask);
+      const activeTaskIds = new Set(roleTasks.map(t => t.id));
+      const activeRemIds = new Set(roleTasks.map(t => t.remId).filter(Boolean));
+
+      const activeSubs = roleTasks.map(t => ({
+        kind: 'task',
+        id: t.id,
+        title: t.title,
+        note: t.note || '',
+        date: t.scheduledDate || today,
+        q: t.q || 2,
+        delay: Math.max(0, D.diff(today, t.scheduledDate || today))
+      }));
 
       const plannedSubs = (Store.state.reminders || [])
-        .filter(rem => rem.roleId === r.id && rem.isGoalSubtask && !rem.done && !rem.activatedTaskId)
+        .filter(rem =>
+          rem.roleId === r.id &&
+          rem.isGoalSubtask &&
+          !rem.done &&
+          !(rem.activatedTaskId && activeTaskIds.has(rem.activatedTaskId)) &&
+          !activeRemIds.has(rem.id)
+        )
         .map(rem => ({
           kind: 'reminder',
           id: rem.id,
@@ -2350,13 +2430,11 @@ const App = {
         return `
           <div class="goal-subtask-row task-row-macos task-row-editable" ondblclick="if(!App._isInteractiveTarget(event)) App.startEditGoalSubtask('${item.kind}','${item.id}')">
             <div style="display:flex; align-items:flex-start; gap:6px; flex:1; min-width:0;">
-              ${item.kind === 'task'
-                ? `<button type="button" class="check-circle" style="width:15px; height:15px; margin-top:2px;" onclick="App.doneTask('${item.id}')" title="Odhacz podzadanie jako wykonane (trafi do Archiwum)">✓</button>`
-                : `<span style="font-size:0.75rem; margin-top:1px;" title="Zaplanowane na przyszły dzień (wskoczy automatycznie w wybranym dniu)">🗓️</span>`}
+              <button type="button" class="check-circle" style="width:15px; height:15px; margin-top:2px;" onclick="${item.kind === 'task' ? `App.doneTask('${item.id}')` : `App.doneGoalSubtaskReminder('${item.id}')`}" title="Odhacz podzadanie jako wykonane (trafi do Archiwum)">✓</button>
               <div class="task-main-col">
                 <div class="task-title-line">
                   <span class="task-editable-title" style="font-size:0.78rem; font-weight:600; word-break:break-word;" title="Kliknij dwukrotnie, aby edytować podzadanie">${this.esc(item.title)}</span>
-                  <span style="font-size:0.66rem; font-weight:700; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px;">📅 ${this.esc(item.date.slice(5))}</span>
+                  <span style="font-size:0.66rem; font-weight:700; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px;" title="${item.kind === 'reminder' ? 'Zaplanowane w Kalendarzu na ' + item.date : 'Aktywne zadanie'}">${item.kind === 'reminder' ? '🗓️' : '📅'} ${this.esc(item.date.slice(5))}</span>
                   ${item.delay > 0 ? `<span style="font-size:0.65rem; font-weight:800; color:var(--crimson); background:var(--crimson-light); padding:1px 6px; border-radius:999px;">⏳ ${item.delay}d</span>` : ''}
                 </div>
                 ${item.note.trim()
@@ -2365,7 +2443,7 @@ const App = {
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-              <span class="q-tag q${item.q}" style="font-size:0.62rem; padding:1px 5px;" ${item.kind === 'task' ? `onclick="App.cycleQ('${item.id}')"` : ''}>Q${item.q}</span>
+              <span class="q-tag q${item.q}" style="font-size:0.62rem; padding:1px 5px; cursor:pointer;" onclick="${item.kind === 'task' ? `App.cycleQ('${item.id}')` : `App.cycleReminderQ('${item.id}')`}" title="Kliknij, aby zmienić ćwiartkę">Q${item.q}</span>
               <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="App.startEditGoalSubtask('${item.kind}','${item.id}')" title="Edytuj podzadanie i notatkę">✏️</button>
               <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="App.openRescheduleModal('${item.id}', '${item.kind}')" title="Zmień dzień realizacji">📅</button>
               <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="${item.kind === 'task' ? `App.deleteActiveTask('${item.id}')` : `App.deleteGoalSubtaskReminder('${item.id}')`}" title="Usuń podzadanie">✕</button>
