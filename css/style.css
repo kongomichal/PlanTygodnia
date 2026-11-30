@@ -832,6 +832,25 @@ button { cursor: pointer; }
 .q-tag.q2 { background: var(--emerald-light); color: var(--emerald); }
 .q-tag.q3 { background: var(--amber-light); color: var(--amber); }
 .q-tag.q4 { background: var(--surface-hover); color: var(--text-muted); }
+.cal-q-select {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.7rem;
+  padding: 2px 16px 2px 7px;
+  border-radius: 6px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 9px) 52%, calc(100% - 5px) 52%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  outline: none;
+}
+.cal-q-select:hover {
+  filter: brightness(0.96);
+}
 
 .quick-add-row {
   display: flex;

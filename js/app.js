@@ -1322,8 +1322,13 @@ const App = {
                         oninput="App.updateReminderNote('${r.id}', this.value)">${this.esc(r.note || '')}</textarea>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                      <span style="font-size:0.72rem; color:var(--text-muted);">${role ? this.esc(role.name) : ''}</span>
-                      <span class="q-tag q${r.q || 2}">Q${r.q || 2}</span>
+                      <span class="task-role-pill" onclick="App.cycleCalendarReminderRole('${r.id}', '${dateStr}')" title="Kliknij, aby zmienić filar">${role ? this.esc(role.name) : ''}</span>
+                      <select class="q-tag q${r.q || 2} cal-q-select" onchange="App.setCalendarReminderQ('${r.id}', this.value, '${dateStr}')" title="Wybierz ćwiartkę priorytetu (Q1–Q4)">
+                        <option value="1" ${(Number(r.q) || 2) === 1 ? 'selected' : ''}>Q1</option>
+                        <option value="2" ${(Number(r.q) || 2) === 2 ? 'selected' : ''}>Q2</option>
+                        <option value="3" ${(Number(r.q) || 2) === 3 ? 'selected' : ''}>Q3</option>
+                        <option value="4" ${(Number(r.q) || 2) === 4 ? 'selected' : ''}>Q4</option>
+                      </select>
                       <button type="button" class="btn" style="padding:2px 6px;" onclick="App.openRescheduleModal('${r.id}', 'reminder')" title="Zmień datę przypomnienia">📅</button>
                       <button class="btn" style="padding:2px 6px;" onclick="App.deleteReminder('${r.id}', '${dateStr}')">✕</button>
                     </div>
@@ -1397,6 +1402,41 @@ const App = {
     this.save();
     this.renderAll();
     this.openCalendarModal(dateStr);
+  },
+
+  setCalendarReminderQ(remId, newQVal, dateStr) {
+    const rem = (Store.state.reminders || []).find(r => r.id === remId);
+    if (!rem) return;
+    const q = Math.min(4, Math.max(1, parseInt(newQVal, 10) || 2));
+    rem.q = q;
+    const linkedTask = (Store.state.tasks || []).find(t =>
+      t.id === rem.activatedTaskId ||
+      t.remId === rem.id ||
+      t.id === ('t_cal_' + rem.id) ||
+      t.id === ('t_cal_' + rem.id + '_' + rem.date)
+    );
+    if (linkedTask) linkedTask.q = q;
+    this.save();
+    this.renderAll();
+    if (dateStr) this.openCalendarModal(dateStr);
+  },
+
+  cycleCalendarReminderRole(remId, dateStr) {
+    const rem = (Store.state.reminders || []).find(r => r.id === remId);
+    if (!rem || !Store.state.roles.length) return;
+    const idx = Store.state.roles.findIndex(r => r.id === rem.roleId);
+    const nextRole = Store.state.roles[(idx + 1) % Store.state.roles.length];
+    rem.roleId = nextRole.id;
+    const linkedTask = (Store.state.tasks || []).find(t =>
+      t.id === rem.activatedTaskId ||
+      t.remId === rem.id ||
+      t.id === ('t_cal_' + rem.id) ||
+      t.id === ('t_cal_' + rem.id + '_' + rem.date)
+    );
+    if (linkedTask) linkedTask.roleId = nextRole.id;
+    this.save();
+    this.renderAll();
+    if (dateStr) this.openCalendarModal(dateStr);
   },
 
   deleteReminder(id, dateStr) {
@@ -2336,6 +2376,11 @@ const App = {
     const rem = (Store.state.reminders || []).find(r => r.id === remId);
     if (!rem) return;
     rem.q = ((rem.q || 2) % 4) + 1;
+    const linkedTask = (Store.state.tasks || []).find(t =>
+      t.id === rem.activatedTaskId ||
+      t.remId === rem.id
+    );
+    if (linkedTask) linkedTask.q = rem.q;
     this.save();
     this.renderAll();
   },
