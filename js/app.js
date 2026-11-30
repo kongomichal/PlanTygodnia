@@ -508,7 +508,7 @@ const App = {
     const dblAttr = !t.sawId ? `ondblclick="App.startEditTask('${t.id}', event)"` : '';
     const dblTitle = !t.sawId ? `title="Kliknij dwukrotnie, aby edytować przypomnienie"` : '';
 
-    const badgesHtml = [
+    const desktopBadgesHtml = [
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;">🎯 Cel</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
@@ -516,18 +516,30 @@ const App = {
       delay > 0 ? `<span class="task-meta-pill" style="color:var(--crimson); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.25); font-weight:800;" title="Zaplanowane na: ${t.scheduledDate} — opóźnienie: ${delay} dni">⏳ ${delay} ${delay === 1 ? 'dzień' : 'dni'} opóźnienia</span>` : ''
     ].filter(Boolean).join('');
 
-    const rolePillHtml = (showRolePill && r)
+    const mobileBadgesHtml = [
+      t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;" title="Podzadanie celu">🎯</span>` : '',
+      t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
+      t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
+      daysUntil > 0 ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🔔 ${daysUntil}d</span>` : '',
+      delay > 0 ? `<span class="task-meta-pill" style="color:var(--crimson); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.25); font-weight:800;" title="Opóźnienie: ${delay} dni">⏳ ${delay}d</span>` : ''
+    ].filter(Boolean).join('');
+
+    const desktopRolePillHtml = (showRolePill && r)
       ? `<span class="task-role-pill" onclick="App.cycleRole('${t.id}')" title="Kliknij, aby zmienić filar">${r.emoji} ${this.esc(r.name)}</span>`
+      : '';
+    const mobileRoleShort = r ? String(r.name || '').split(' ')[0] : '';
+    const mobileRolePillHtml = (showRolePill && r)
+      ? `<span class="task-role-pill" onclick="App.cycleRole('${t.id}')" title="Kliknij, aby zmienić filar">${r.emoji} ${this.esc(mobileRoleShort)}</span>`
       : '';
 
     return `
       <div class="task-row task-row-macos ${isBookTask ? 'task-row-book' : ''} ${!t.sawId ? 'task-row-editable' : ''}" style="${t.sawId ? 'border-left: 3px solid var(--emerald);' : ''}" ${dblAttr}>
-        <!-- Pasek górny na telefonie: Checkbox + Filar + Data/Odznaki + Ćwiartka + Akcje (pełna szerokość dla tekstu poniżej!) -->
+        <!-- Pasek górny na telefonie: wszystko w JEDNEJ linii (Checkbox + Filar + Data + Opóźnienie + Q + Akcje) -->
         <div class="task-mobile-meta-bar">
           <div class="task-mobile-meta-left">
             <button type="button" class="check-circle" onclick="App.doneTask('${t.id}')" title="Odhacz jako wykonane">✓</button>
-            ${rolePillHtml}
-            ${badgesHtml}
+            ${mobileRolePillHtml}
+            ${mobileBadgesHtml}
           </div>
           <div class="task-mobile-meta-right">
             ${this.renderQTagWithTooltip(t.id, t.q || 2)}
@@ -542,12 +554,12 @@ const App = {
           <div class="task-main-col">
             <div class="task-title-line">
               <span class="task-title-main ${!t.sawId ? 'task-editable-title' : ''}" ${dblTitle}>${this.esc(t.title + bookTitleSuffix)}</span>
-              <span class="desktop-task-badges">${badgesHtml}</span>
+              <span class="desktop-task-badges">${desktopBadgesHtml}</span>
             </div>
             ${this.renderTaskNoteBlock(t)}
           </div>
           <div class="desktop-task-controls">
-            ${rolePillHtml}
+            ${desktopRolePillHtml}
             ${this.renderQTagWithTooltip(t.id, t.q || 2)}
             <button type="button" class="btn" style="padding:2px 6px; font-size:0.74rem; line-height:1;" onclick="App.openRescheduleModal('${t.id}', 'task')" title="Zmień datę zadania (przełóż na inny dzień)">📅</button>
             <button type="button" class="btn" style="padding:2px 7px; font-size:0.74rem; line-height:1;" onclick="App.deleteActiveTask('${t.id}')" title="Usuń przypomnienie / zadanie (zniknie z Filaru, Matrycy i Kalendarza)">✕</button>
