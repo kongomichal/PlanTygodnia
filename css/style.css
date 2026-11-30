@@ -373,7 +373,39 @@ button { cursor: pointer; }
   font-weight: 600;
   color: var(--text-main);
   line-height: 1.35;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.task-mobile-meta-bar {
+  display: none;
+}
+.desktop-task-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.desktop-task-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.task-meta-pill {
+  font-size: 0.67rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.task-role-pill {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  white-space: nowrap;
 }
 .task-editable-title {
   cursor: text;
@@ -389,7 +421,8 @@ button { cursor: pointer; }
   color: var(--text-muted);
   line-height: 1.38;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+  word-break: normal;
   cursor: text;
   margin-top: 1px;
 }
@@ -1428,7 +1461,77 @@ button { cursor: pointer; }
   .task-row {
     padding: 11px 12px;
     font-size: 0.92rem;
-    gap: 10px;
+    gap: 8px;
+  }
+  .task-row.task-row-macos {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px;
+  }
+  .desktop-task-only,
+  .desktop-task-badges,
+  .desktop-task-controls {
+    display: none !important;
+  }
+  .task-mobile-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    width: 100%;
+    padding-bottom: 7px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .task-mobile-meta-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .task-mobile-meta-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .task-mobile-action-btn {
+    padding: 4px 8px !important;
+    font-size: 0.8rem !important;
+    line-height: 1 !important;
+  }
+  .task-role-pill {
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 3px 8px;
+  }
+  .task-meta-pill {
+    font-size: 0.72rem;
+    padding: 2px 8px;
+  }
+  .task-row-top {
+    width: 100%;
+  }
+  .task-main-col {
+    width: 100%;
+    gap: 4px;
+  }
+  .cal-modal-rem-row {
+    flex-direction: column-reverse !important;
+    align-items: stretch !important;
+  }
+  .quad-card .quick-add-row {
+    flex-wrap: wrap;
+  }
+  .quad-card .quick-add-row input[name="title"] {
+    flex: 1 1 100% !important;
+  }
+  .quad-card .quick-add-row select[name="roleId"] {
+    flex: 1 1 auto;
+    max-width: none !important;
   }
   .task-row-left {
     gap: 10px;

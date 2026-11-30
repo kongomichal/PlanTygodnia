@@ -85,6 +85,12 @@ const Store = {
     if (!s.deleted) s.deleted = {};
     if (!s.fieldStamps) s.fieldStamps = {};
     if (!Array.isArray(s.roles) || s.roles.length !== 4) s.roles = def.roles;
+    s.roles.forEach((r, idx) => {
+      if (r && (!r.emoji || String(r.emoji).includes('\uFFFD'))) {
+        const defR = def.roles.find(dr => dr.id === r.id) || def.roles[idx];
+        if (defR) r.emoji = defR.emoji;
+      }
+    });
     const todayStr = (typeof D !== 'undefined' && D.today) ? D.today() : new Date().toISOString().slice(0, 10);
     if (!Array.isArray(s.tasks)) s.tasks = [];
     s.tasks.forEach(t => {

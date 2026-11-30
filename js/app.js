@@ -492,6 +492,72 @@ const App = {
     document.querySelectorAll('.yearLabel').forEach(el => { el.textContent = Store.state.year; });
   },
 
+  renderTaskCardHtml(t, today, showRolePill = false) {
+    if (!t.sawId && this.editingTaskId === t.id) {
+      return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
+    }
+    const sawObj = t.sawId ? (Store.state.saw || []).find(s => s.id === t.sawId) : null;
+    const isBookTask = Boolean(sawObj && sawObj.isBookTracker);
+    const bookTitleSuffix = (isBookTask && sawObj.book && sawObj.book.bookTitle)
+      ? `: „${sawObj.book.bookTitle}”`
+      : '';
+    const r = showRolePill ? Store.state.roles.find(x => x.id === t.roleId) : null;
+    const rawDiff = D.diff(today, t.scheduledDate || today);
+    const delay = Math.max(0, rawDiff);
+    const daysUntil = rawDiff < 0 ? Math.abs(rawDiff) : 0;
+    const dblAttr = !t.sawId ? `ondblclick="App.startEditTask('${t.id}', event)"` : '';
+    const dblTitle = !t.sawId ? `title="Kliknij dwukrotnie, aby edytować przypomnienie"` : '';
+
+    const badgesHtml = [
+      t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;">🎯 Cel</span>` : '',
+      t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
+      t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
+      daysUntil > 0 ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" title="Przypomnienie z wyprzedzeniem — termin właściwy: ${t.scheduledDate}">🔔 Za ${daysUntil}d (${this.esc((t.scheduledDate || '').slice(5))})</span>` : '',
+      delay > 0 ? `<span class="task-meta-pill" style="color:var(--crimson); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.25); font-weight:800;" title="Zaplanowane na: ${t.scheduledDate} — opóźnienie: ${delay} dni">⏳ ${delay} ${delay === 1 ? 'dzień' : 'dni'} opóźnienia</span>` : ''
+    ].filter(Boolean).join('');
+
+    const rolePillHtml = (showRolePill && r)
+      ? `<span class="task-role-pill" onclick="App.cycleRole('${t.id}')" title="Kliknij, aby zmienić filar">${r.emoji} ${this.esc(r.name)}</span>`
+      : '';
+
+    return `
+      <div class="task-row task-row-macos ${isBookTask ? 'task-row-book' : ''} ${!t.sawId ? 'task-row-editable' : ''}" style="${t.sawId ? 'border-left: 3px solid var(--emerald);' : ''}" ${dblAttr}>
+        <!-- Pasek górny na telefonie: Checkbox + Filar + Data/Odznaki + Ćwiartka + Akcje (pełna szerokość dla tekstu poniżej!) -->
+        <div class="task-mobile-meta-bar">
+          <div class="task-mobile-meta-left">
+            <button type="button" class="check-circle" onclick="App.doneTask('${t.id}')" title="Odhacz jako wykonane">✓</button>
+            ${rolePillHtml}
+            ${badgesHtml}
+          </div>
+          <div class="task-mobile-meta-right">
+            ${this.renderQTagWithTooltip(t.id, t.q || 2)}
+            <button type="button" class="btn task-mobile-action-btn" onclick="App.openRescheduleModal('${t.id}', 'task')" title="Zmień datę zadania">📅</button>
+            <button type="button" class="btn task-mobile-action-btn" onclick="App.deleteActiveTask('${t.id}')" title="Usuń przypomnienie / zadanie">✕</button>
+          </div>
+        </div>
+
+        <!-- Główny blok: na komputerze poziomy wiersz, na telefonie czysty tekst i notatka na 100% szerokości -->
+        <div class="task-row-top">
+          <button type="button" class="check-circle desktop-task-only" style="margin-top:2px;" onclick="App.doneTask('${t.id}')" title="Odhacz jako wykonane">✓</button>
+          <div class="task-main-col">
+            <div class="task-title-line">
+              <span class="task-title-main ${!t.sawId ? 'task-editable-title' : ''}" ${dblTitle}>${this.esc(t.title + bookTitleSuffix)}</span>
+              <span class="desktop-task-badges">${badgesHtml}</span>
+            </div>
+            ${this.renderTaskNoteBlock(t)}
+          </div>
+          <div class="desktop-task-controls">
+            ${rolePillHtml}
+            ${this.renderQTagWithTooltip(t.id, t.q || 2)}
+            <button type="button" class="btn" style="padding:2px 6px; font-size:0.74rem; line-height:1;" onclick="App.openRescheduleModal('${t.id}', 'task')" title="Zmień datę zadania (przełóż na inny dzień)">📅</button>
+            <button type="button" class="btn" style="padding:2px 7px; font-size:0.74rem; line-height:1;" onclick="App.deleteActiveTask('${t.id}')" title="Usuń przypomnienie / zadanie (zniknie z Filaru, Matrycy i Kalendarza)">✕</button>
+          </div>
+        </div>
+        ${isBookTask ? this.renderBookCardWidget(sawObj, t.id) : ''}
+      </div>
+    `;
+  },
+
   /* ---- WIDOK 1: PLAN TYGODNIA (4 RUBRYCZKI RÓL + KALENDARZ) ---- */
   renderPlan() {
     const y = Store.state.year;
@@ -535,45 +601,7 @@ const App = {
             ${scopeText ? `<div class="role-scope-hint">${this.esc(scopeText)}</div>` : ''}
             ${gw ? `<div class="role-goal-hint">🎯 ${this.esc(gw)}</div>` : ''}
             <div class="task-list">
-              ${rTasks.map(t => {
-                if (!t.sawId && this.editingTaskId === t.id) {
-                  return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
-                }
-                const sawObj = t.sawId ? (Store.state.saw || []).find(s => s.id === t.sawId) : null;
-                const isBookTask = Boolean(sawObj && sawObj.isBookTracker);
-                const bookTitleSuffix = (isBookTask && sawObj.book && sawObj.book.bookTitle)
-                  ? `: „${sawObj.book.bookTitle}”`
-                  : '';
-                const rawDiff = D.diff(today, t.scheduledDate || today);
-                const delay = Math.max(0, rawDiff);
-                const daysUntil = rawDiff < 0 ? Math.abs(rawDiff) : 0;
-                const dblAttr = !t.sawId ? `ondblclick="App.startEditTask('${t.id}', event)"` : '';
-                const dblTitle = !t.sawId ? `title="Kliknij dwukrotnie, aby edytować przypomnienie"` : '';
-                return `
-                  <div class="task-row task-row-macos ${isBookTask ? 'task-row-book' : ''} ${!t.sawId ? 'task-row-editable' : ''}" style="${t.sawId ? 'border-left: 3px solid var(--emerald);' : ''}" ${dblAttr}>
-                    <div class="task-row-top">
-                      <button class="check-circle" style="margin-top:2px;" onclick="App.doneTask('${t.id}')" title="Odhacz jako wykonane">✓</button>
-                      <div class="task-main-col">
-                        <div class="task-title-line">
-                          <span class="task-title-main ${!t.sawId ? 'task-editable-title' : ''}" ${dblTitle}>${this.esc(t.title + bookTitleSuffix)}</span>
-                          ${t.isGoalSubtask ? `<span style="font-size:0.65rem; color:var(--accent); background:var(--accent-light); border:1px solid var(--border); padding:1px 6px; border-radius:999px; font-weight:800;">🎯 Cel</span>` : ''}
-                          ${t.sawId ? `<span style="font-size:0.65rem; color:var(--emerald); background:var(--emerald-light); padding:1px 6px; border-radius:999px; font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : ''}
-                          ${t.fromCalendarDate ? `<span style="font-size:0.68rem; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px; font-weight:700;">📅 ${t.fromCalendarDate.slice(5)}</span>` : ''}
-                          ${daysUntil > 0 ? `<span style="font-size:0.68rem; color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); padding:1px 7px; border-radius:999px; font-weight:800;" title="Przypomnienie z wyprzedzeniem — termin właściwy: ${t.scheduledDate}">🔔 Termin za ${daysUntil} ${daysUntil === 1 ? 'dzień' : 'dni'} (${this.esc((t.scheduledDate || '').slice(5))})</span>` : ''}
-                          ${delay > 0 ? `<span style="font-size:0.68rem; color:var(--crimson); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.25); padding:1px 7px; border-radius:999px; font-weight:800;" title="Zaplanowane na: ${t.scheduledDate} — opóźnienie: ${delay} dni">⏳ ${delay} ${delay === 1 ? 'dzień' : 'dni'} opóźnienia</span>` : ''}
-                        </div>
-                        ${this.renderTaskNoteBlock(t)}
-                      </div>
-                      <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                        ${this.renderQTagWithTooltip(t.id, t.q || 2)}
-                        <button type="button" class="btn" style="padding:2px 6px; font-size:0.74rem; line-height:1;" onclick="App.openRescheduleModal('${t.id}', 'task')" title="Zmień datę zadania (przełóż na inny dzień)">📅</button>
-                        <button type="button" class="btn" style="padding:2px 7px; font-size:0.74rem; line-height:1;" onclick="App.deleteActiveTask('${t.id}')" title="Usuń przypomnienie / zadanie (zniknie z tego filaru, z Matrycy i z Kalendarza)">✕</button>
-                      </div>
-                    </div>
-                    ${isBookTask ? this.renderBookCardWidget(sawObj, t.id) : ''}
-                  </div>
-                `;
-              }).join('')}
+              ${rTasks.map(t => this.renderTaskCardHtml(t, today, false)).join('')}
             </div>
             <form class="quick-add-row" onsubmit="event.preventDefault(); App.addTask('${r.id}', this);">
               <input type="text" name="title" class="input-clean" placeholder="+ Dodaj zadanie..." required>
@@ -1255,7 +1283,7 @@ const App = {
                   `;
                 }
                 return `
-                  <div class="task-row task-row-macos task-row-editable" ondblclick="App.startEditCalendarReminder('${r.id}', '${dateStr}', event)">
+                  <div class="task-row task-row-macos task-row-editable cal-modal-rem-row" ondblclick="App.startEditCalendarReminder('${r.id}', '${dateStr}', event)">
                     <div class="task-main-col">
                       <div class="task-title-line">
                         <span class="task-title-main task-editable-title" title="Kliknij dwukrotnie, aby edytować przypomnienie">${role ? role.emoji : '🔔'} ${this.esc(r.title)}</span>
@@ -1376,47 +1404,7 @@ const App = {
             <p style="font-size:0.76rem; color:var(--text-muted);">${m.sub}</p>
           </div>
           <div class="task-list" style="flex:1;">
-            ${list.length ? list.map(t => {
-              if (!t.sawId && this.editingTaskId === t.id) {
-                return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
-              }
-              const sawObj = t.sawId ? (Store.state.saw || []).find(s => s.id === t.sawId) : null;
-              const isBookTask = Boolean(sawObj && sawObj.isBookTracker);
-              const bookTitleSuffix = (isBookTask && sawObj.book && sawObj.book.bookTitle)
-                ? `: „${sawObj.book.bookTitle}”`
-                : '';
-              const r = Store.state.roles.find(x => x.id === t.roleId);
-              const rawDiff = D.diff(today, t.scheduledDate || today);
-              const delay = Math.max(0, rawDiff);
-              const daysUntil = rawDiff < 0 ? Math.abs(rawDiff) : 0;
-              const dblAttr = !t.sawId ? `ondblclick="App.startEditTask('${t.id}', event)"` : '';
-              const dblTitle = !t.sawId ? `title="Kliknij dwukrotnie, aby edytować przypomnienie"` : '';
-              return `
-                <div class="task-row task-row-macos ${isBookTask ? 'task-row-book' : ''} ${!t.sawId ? 'task-row-editable' : ''}" style="${t.sawId ? 'border-left: 3px solid var(--emerald);' : ''}" ${dblAttr}>
-                  <div class="task-row-top">
-                    <button class="check-circle" style="margin-top:2px;" onclick="App.doneTask('${t.id}')" title="Odhacz jako wykonane">✓</button>
-                    <div class="task-main-col">
-                      <div class="task-title-line">
-                        <span class="task-title-main ${!t.sawId ? 'task-editable-title' : ''}" ${dblTitle}>${this.esc(t.title + bookTitleSuffix)}</span>
-                        ${t.isGoalSubtask ? `<span style="font-size:0.65rem; color:var(--accent); background:var(--accent-light); border:1px solid var(--border); padding:1px 6px; border-radius:999px; font-weight:800;">🎯 Cel</span>` : ''}
-                        ${t.sawId ? `<span style="font-size:0.65rem; color:var(--emerald); background:var(--emerald-light); padding:1px 6px; border-radius:999px; font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : ''}
-                        ${t.fromCalendarDate ? `<span style="font-size:0.68rem; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px; font-weight:700;">📅 ${t.fromCalendarDate.slice(5)}</span>` : ''}
-                        ${daysUntil > 0 ? `<span style="font-size:0.68rem; color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); padding:1px 7px; border-radius:999px; font-weight:800;" title="Przypomnienie z wyprzedzeniem — termin właściwy: ${t.scheduledDate}">🔔 Termin za ${daysUntil} ${daysUntil === 1 ? 'dzień' : 'dni'} (${this.esc((t.scheduledDate || '').slice(5))})</span>` : ''}
-                        ${delay > 0 ? `<span style="font-size:0.68rem; color:var(--crimson); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.25); padding:1px 7px; border-radius:999px; font-weight:800;">⏳ ${delay} ${delay === 1 ? 'dzień' : 'dni'} opóźnienia</span>` : ''}
-                      </div>
-                      ${this.renderTaskNoteBlock(t)}
-                    </div>
-                    <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                      <span style="font-size:0.72rem; color:var(--text-muted); cursor:pointer; padding:2px 6px; border-radius:4px; background:var(--surface);" onclick="App.cycleRole('${t.id}')" title="Kliknij, aby zmienić rodzaj (Ciało / Umysł / Relacje / Finanse)">${r ? r.emoji + ' ' + this.esc(r.name) : ''}</span>
-                      ${this.renderQTagWithTooltip(t.id, t.q || 2)}
-                      <button type="button" class="btn" style="padding:2px 6px; font-size:0.74rem; line-height:1;" onclick="App.openRescheduleModal('${t.id}', 'task')" title="Zmień datę zadania (przełóż na inny dzień)">📅</button>
-                      <button type="button" class="btn" style="padding:2px 7px; font-size:0.74rem; line-height:1;" onclick="App.deleteActiveTask('${t.id}')" title="Usuń przypomnienie / zadanie (zniknie z Filaru, Matrycy i Kalendarza)">✕</button>
-                    </div>
-                  </div>
-                  ${isBookTask ? this.renderBookCardWidget(sawObj, t.id) : ''}
-                </div>
-              `;
-            }).join('') : `<div style="color:var(--text-dim); font-size:0.8rem; margin:auto 0; text-align:center;">Brak zadań w tej ćwiartce</div>`}
+            ${list.length ? list.map(t => this.renderTaskCardHtml(t, today, true)).join('') : `<div style="color:var(--text-dim); font-size:0.8rem; margin:auto 0; text-align:center;">Brak zadań w tej ćwiartce</div>`}
           </div>
           <form class="quick-add-row" onsubmit="event.preventDefault(); App.addTaskFromMatrix(${m.q}, this);" style="padding-top:10px; border-top:1px solid var(--border);">
             <input type="text" name="title" class="input-clean" placeholder="+ Dodaj zadanie do Q${m.q}..." required style="flex:1;">
