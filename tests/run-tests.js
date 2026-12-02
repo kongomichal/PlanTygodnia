@@ -1,0 +1,354 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+const { execFileSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const JS_FILES = [
+  'js/firebase-config.js',
+  'js/utils.js',
+  'js/seed.js',
+  'js/sync.js',
+  'js/store.js',
+  'js/app.js'
+];
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✅ ${name}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name, err });
+    console.error(`  ❌ ${name}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+}
+
+function createSandbox() {
+  const storage = new Map();
+  const elements = new Map();
+  const makeEl = (id) => ({
+    id,
+    value: '',
+    innerHTML: '',
+    textContent: '',
+    style: {},
+    dataset: {},
+    options: [],
+    classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
+    appendChild() {},
+    focus() {},
+    select() {}
+  });
+
+  const ctx = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    Set,
+    Map,
+    RegExp,
+    Number,
+    String,
+    Boolean,
+    Error,
+    parseInt,
+    parseFloat,
+    isNaN,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    confirm: () => true,
+    alert: () => {},
+    prompt: () => null,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k)
+    },
+    sessionStorage: {
+      getItem: () => null,
+      setItem: () => {}
+    },
+    addEventListener: () => {},
+    document: {
+      documentElement: { setAttribute: () => {} },
+      addEventListener: () => {},
+      activeElement: null,
+      getElementById: (id) => {
+        if (id.startsWith('goalSubtasksList_')) {
+          if (!elements.has(id)) elements.set(id, makeEl(id));
+          return elements.get(id);
+        }
+        return elements.get(id) || null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => makeEl('tmp')
+    }
+  };
+  ctx.window = ctx;
+  ctx.global = ctx;
+  vm.createContext(ctx);
+
+  ['js/utils.js', 'js/seed.js', 'js/store.js', 'js/app.js'].forEach(rel => {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    vm.runInContext(code, ctx, { filename: rel });
+  });
+
+  ctx._elements = elements;
+  return ctx;
+}
+
+console.log('\n🧪 PlanTygodnia — Automatyczne testy weryfikacyjne\n');
+
+// 1. Składnia wszystkich plików JS
+test('Składnia wszystkich plików JS (node --check)', () => {
+  JS_FILES.forEach(rel => {
+    execFileSync(process.execPath, ['--check', path.join(ROOT, rel)], { stdio: 'pipe' });
+  });
+});
+
+// 2. Spójność wersji cache w index.html
+test('Spójność APP_VERSION i wszystkich ?v= w index.html (oraz brak zmian Firebase 10.8.0)', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const m = html.match(/const\s+APP_VERSION\s*=\s*'([^']+)'/);
+  assert.ok(m, 'Brak deklaracji const APP_VERSION w index.html');
+  const ver = m[1];
+  const vMatches = [...html.matchAll(/\?v=([0-9]+\.[0-9]+(?:\.[0-9]+)?)/g)].map(x => x[1]);
+  assert.ok(vMatches.length >= 10, `Zbyt mało parametrów ?v= w index.html (${vMatches.length})`);
+  vMatches.forEach(v => {
+    assert.strictEqual(v, ver, `Niespójna wersja ?v=${v} względem APP_VERSION=${ver}`);
+  });
+  assert.ok(html.includes('firebasejs/10.8.0/firebase-app-compat.js'), 'Zmieniono lub usunięto Firebase SDK 10.8.0');
+});
+
+// 3. Normalizacja stanu i naprawa danych
+test('Store.normalizeState naprawia uszkodzone emoji ról i podpina moduł Książki', () => {
+  const ctx = createSandbox();
+  const s = ctx.Seed.build();
+  s.roles[0].emoji = '\uFFFD\uFFFD';
+  s.saw = [{ id: 's_custom', title: 'Książka', roleId: 'r2', q: 2, activeDays: [0, 2, 4, 6], doneDays: [], spawnedDates: [], dismissedDays: [] }];
+  ctx.Store.normalizeState(s);
+  assert.strictEqual(s.roles[0].emoji, '🫀');
+  const bookItem = s.saw.find(x => x.id === 's_custom');
+  assert.ok(bookItem, 'Brak pozycji s_custom po normalizacji');
+  assert.strictEqual(bookItem.isBookTracker, true);
+  assert.ok(bookItem.book && typeof bookItem.book === 'object');
+});
+
+// 4. Scalanie (Store.merge) i stabilność sygnatury (Store.sig)
+test('Store.merge nie nadpisuje danych świeżym Seedem i zachowuje stabilną sygnaturę', () => {
+  const ctx = createSandbox();
+  const seed = ctx.Seed.build();
+  const cloud = ctx.Seed.build();
+  delete cloud._isSeedOnly;
+  cloud.quickNote = '<b>Pilne</b> zakupy';
+  cloud.fieldStamps.quickNote = Date.now();
+  cloud.tasks.push({ id: 't_1', title: 'Zadanie z chmury', roleId: 'r1', q: 1, scheduledDate: '2026-12-01', year: 2026, createdAt: 100 });
+
+  const merged = ctx.Store.merge(seed, cloud);
+  assert.strictEqual(merged.quickNote, '<b>Pilne</b> zakupy');
+  assert.ok(merged.tasks.some(t => t.id === 't_1'));
+  const mergedAgain = ctx.Store.merge(merged, merged);
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(mergedAgain), 'Sygnatura stanu oscyluje po merge');
+});
+
+// 5. Ostrzenie Piły: brak dublowania opóźnionych i brak ponownego pojawienia tego samego dnia
+test('Ostrzenie Piły nie dubluje zaległych nawyków i nie generuje kolejnego tego samego dnia po odklikaniu', () => {
+  const ctx = createSandbox();
+  const today = ctx.App.today();
+  const yesterday = ctx.D.addDays(today, -1);
+
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.saw = [{
+    id: 's_daily',
+    title: 'Biblia',
+    roleId: 'r2',
+    q: 2,
+    freq: 'weekdays',
+    activeDays: [0, 1, 2, 3, 4, 5, 6],
+    startDate: yesterday,
+    doneDays: [],
+    spawnedDates: [yesterday],
+    dismissedDays: [],
+    createdAt: 1
+  }];
+  st.tasks = [{
+    id: `t_saw_s_daily_${yesterday}`,
+    title: 'Biblia',
+    roleId: 'r2',
+    q: 2,
+    scheduledDate: yesterday,
+    sawId: 's_daily',
+    sawDate: yesterday,
+    year: parseInt(today.slice(0, 4), 10),
+    createdAt: 1
+  }];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  // Nie może dodać drugiego (dzisiejszego) dopóki wczorajsze wisi
+  ctx.App.processDueReminders();
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.sawId === 's_daily').length, 1);
+
+  // Po odklikaniu wczorajszego zadania dzisiaj, nie może dziś wyskoczyć nowe
+  ctx.App.doneTask(`t_saw_s_daily_${yesterday}`);
+  ctx.App.processDueReminders();
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.sawId === 's_daily').length, 0);
+  assert.ok(ctx.Store.state.saw[0].doneDays.includes(yesterday));
+  assert.ok(ctx.Store.state.saw[0].doneDays.includes(today));
+});
+
+// 6. System Czytania Książki — dokładne wyliczenia i edycja wpisów
+test('System Czytania Książki: 70 str./7 dni (+15 -> 9 str.) oraz 100 str./7 dni (+5 -> 95/6 dni) + usuwanie wpisu', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  // Przypadek A: 70 stron w 7 dni -> 15 stron w 1. dniu -> 55 stron na 6 dni (5x9 + 1x10)
+  st.saw[0].book = {
+    bookId: 'bk_70',
+    bookTitle: 'Książka 70',
+    totalPages: 70,
+    targetDays: 7,
+    planStartDate: '2026-12-01',
+    baseReadPages: 0,
+    dailyLog: {},
+    dailyLogStamps: {}
+  };
+  let stats = ctx.App.getBookStats(st.saw[0], '2026-12-01');
+  assert.strictEqual(stats.todayQuota, 10);
+
+  ctx.App.setBookPagesForDate(st.saw[0].id, '2026-12-01', 15, false);
+  stats = ctx.App.getBookStats(st.saw[0], '2026-12-01');
+  assert.strictEqual(stats.remainingNow, 55);
+  assert.strictEqual(stats.daysAfterToday, 6);
+  assert.strictEqual(stats.nextDayQuota, 9);
+  assert.ok(stats.scheduleAfterTodayLabel.includes('5 dni × 9 str.') && stats.scheduleAfterTodayLabel.includes('1 dzień × 10 str.'));
+
+  const day2 = ctx.App.getBookStats(st.saw[0], '2026-12-02');
+  assert.strictEqual(day2.todayQuota, 9);
+
+  // Przypadek B: 100 stron w 7 dni -> 5 stron w 1. dniu -> 95 stron na 6 dni (5x16 + 1x15)
+  st.saw[0].activeDays = [0, 2, 4, 6]; // cel 7 dni ma nadal liczyć dokładnie 6 pozostałych dni
+  st.saw[0].book = {
+    bookId: 'bk_100',
+    bookTitle: 'Najpierw Rzeczy Najważniejsze',
+    totalPages: 100,
+    targetDays: 7,
+    planStartDate: '2026-12-01',
+    baseReadPages: 0,
+    dailyLog: {},
+    dailyLogStamps: {}
+  };
+  ctx.App.setBookPagesForDate(st.saw[0].id, '2026-12-01', 5, false);
+  stats = ctx.App.getBookStats(st.saw[0], '2026-12-01');
+  assert.strictEqual(stats.remainingNow, 95);
+  assert.strictEqual(stats.daysAfterToday, 6);
+  assert.strictEqual(stats.nextDayQuota, 16);
+
+  // Edycja wpisu 5 -> 15 oraz usunięcie wpisu
+  ctx.App.setBookPagesForDate(st.saw[0].id, '2026-12-01', 15, false);
+  assert.strictEqual(ctx.App.getBookStats(st.saw[0], '2026-12-01').remainingNow, 85);
+  ctx.App.deleteBookLogEntry(st.saw[0].id, '2026-12-01');
+  assert.strictEqual(ctx.App.getBookStats(st.saw[0], '2026-12-01').remainingNow, 100);
+});
+
+// 7. Podzadania celów i przełożenie daty
+test('Przełożenie terminu podzadania celu zapisuje je w Kalendarzu i zachowuje w zakładce Cele', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.saw = [];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  const today = ctx.App.today();
+  const future = ctx.D.addDays(today, 3);
+  ctx.App.addGoalSubtask('r3', { title: { value: 'Kolejna transza kredytu' }, date: { value: today }, q: { value: '2' } });
+  const t = ctx.Store.state.tasks.find(x => x.isGoalSubtask);
+  assert.ok(t, 'Podzadanie nie pojawiło się w aktywnych zadaniach');
+
+  ctx.App.applyReschedule(t.id, 'task', future);
+  const rem = ctx.Store.state.reminders.find(r => r.title === 'Kolejna transza kredytu');
+  assert.ok(rem, 'Podzadanie nie zapisało się w Kalendarzu');
+  assert.strictEqual(rem.date, future);
+  assert.strictEqual(rem.isGoalSubtask, true, 'Zgubiono flagę isGoalSubtask po zmianie daty');
+
+  ctx.App.renderGoalSubtasks();
+  const box = ctx._elements.get('goalSubtasksList_r3');
+  assert.ok(box && box.innerHTML.includes('Kolejna transza kredytu'), 'Podzadanie zniknęło z zakładki Cele');
+});
+
+// 8. Kalendarz — zmiana ćwiartki i filaru synchronizuje aktywne zadanie
+test('Zmiana ćwiartki Q i filaru w oknie Kalendarza aktualizuje powiązane zadanie', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.saw = [];
+  const today = ctx.App.today();
+  st.reminders = [{ id: 'c_1', date: today, title: 'ZUS', note: '', roleId: 'r1', q: 2, activatedTaskId: 't_cal_c_1_' + today, done: false, createdAt: 1 }];
+  st.tasks = [{ id: 't_cal_c_1_' + today, remId: 'c_1', title: 'ZUS', note: '', roleId: 'r1', q: 2, scheduledDate: today, fromCalendarDate: today, year: parseInt(today.slice(0, 4), 10), createdAt: 1 }];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  ctx.App.setCalendarReminderQ('c_1', '1', null);
+  assert.strictEqual(ctx.Store.state.reminders[0].q, 1);
+  assert.strictEqual(ctx.Store.state.tasks[0].q, 1);
+
+  ctx.App.cycleCalendarReminderRole('c_1', null);
+  assert.strictEqual(ctx.Store.state.reminders[0].roleId, 'r2');
+  assert.strictEqual(ctx.Store.state.tasks[0].roleId, 'r2');
+});
+
+// 9. Wyszukiwanie z polskimi znakami
+test('Wyszukiwarka dopasowuje frazy bez polskich znaków (ksiazka -> Książka, podlogi -> podłogi)', () => {
+  const ctx = createSandbox();
+  assert.strictEqual(ctx.App.matchesQuery('Książka: Najpierw Rzeczy', 'ksiazka'), true);
+  assert.strictEqual(ctx.App.matchesQuery('śmieci + odkurzanie podłogi', 'podlogi'), true);
+  assert.strictEqual(ctx.App.matchesQuery('Biblia', 'faktury'), false);
+});
+
+// 10. Przywracanie zadania Książki z Archiwum zachowuje panel książki i przeżywa merge
+test('Przywrócenie zadania Książki z Archiwum zachowuje sawId, mini-panel i przeżywa Store.merge', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  const today = ctx.App.today();
+  st.saw[0].book = { bookId: 'bk_1', bookTitle: 'Test', totalPages: 100, targetDays: 7, planStartDate: today, baseReadPages: 0, dailyLog: { [today]: 10 }, dailyLogStamps: { [today]: Date.now() } };
+  st.tasks = [{ id: 't_saw_s_book_' + today, title: '📚 Książka', roleId: 'r2', q: 2, scheduledDate: today, sawId: 's_book', sawDate: today, year: parseInt(today.slice(0, 4), 10), createdAt: 1 }];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  ctx.App.doneTask('t_saw_s_book_' + today, true);
+  const archId = ctx.Store.state.archive[0].id;
+  const remoteSnapshot = JSON.parse(JSON.stringify(ctx.Store.state));
+
+  ctx.App.restoreFromArchive(archId);
+  const restored = ctx.Store.state.tasks.find(t => t.sawId === 's_book');
+  assert.ok(restored, 'Przywrócone zadanie straciło sawId');
+
+  const merged = ctx.Store.merge(ctx.Store.state, remoteSnapshot);
+  assert.ok(merged.tasks.some(t => t.sawId === 's_book'), 'Store.merge usunął przywrócone zadanie Książki');
+});
+
+console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
+if (failed > 0) {
+  process.exit(1);
+}
