@@ -52,6 +52,20 @@ const Seed = {
         2026: JSON.parse(JSON.stringify(this.DEFAULT_GOALS))
       },
       quickNote: '',
+      horizonDays: 5,
+      dishes: [],
+      mealPlan: {},
+      mealsConfig: {
+        enabled: true,
+        shoppingDays: [2, 5],
+        windowMode: 'from_today',
+        q: 2,
+        roleId: 'r1',
+        doneShopDates: [],
+        dismissedShopDates: [],
+        spawnedShopDates: [],
+        checkedItems: {}
+      },
       tasks: [],
       later: [],
       laterFolders: [],

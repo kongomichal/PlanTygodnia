@@ -42,7 +42,7 @@ function createSandbox() {
     value: '',
     innerHTML: '',
     textContent: '',
-    style: {},
+    style: { setProperty() {} },
     dataset: {},
     options: [],
     classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
@@ -88,7 +88,14 @@ function createSandbox() {
       addEventListener: () => {},
       activeElement: null,
       getElementById: (id) => {
-        if (id.startsWith('goalSubtasksList_')) {
+        if (
+          id.startsWith('goalSubtasksList_') ||
+          id === 'rollingWeekGrid' ||
+          id === 'mealsModuleRoot' ||
+          id === 'matrixGrid' ||
+          id === 'horizonBtn5' ||
+          id === 'horizonBtn7'
+        ) {
           if (!elements.has(id)) elements.set(id, makeEl(id));
           return elements.get(id);
         }
@@ -346,6 +353,115 @@ test('Przywrócenie zadania Książki z Archiwum zachowuje sawId, mini-panel i p
 
   const merged = ctx.Store.merge(ctx.Store.state, remoteSnapshot);
   assert.ok(merged.tasks.some(t => t.sawId === 's_book'), 'Store.merge usunął przywrócone zadanie Książki');
+});
+
+// 11. Nowy układ v17.0: boczny pasek narzędzi (same ikonki), brak 4 filarów, obecność Matrycy, Planu Dni, Kalendarza i Posiłków
+test('Układ v17.0: pasek boczny #tools-right-sidebar (same ikonki), brak widoku 4 filarów i aktywne sekcje narzędzi', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes('id="tools-right-sidebar"'), 'Brak paska bocznego #tools-right-sidebar');
+  assert.ok(!html.includes('id="view_plan"'), 'Widok 4 filarów (#view_plan) nie został usunięty');
+  assert.ok(!html.includes('id="rolesGrid"'), 'Siatka 4 filarów (#rolesGrid) nie została usunięta');
+  ['matrix', 'calendar', 'meals', 'saw', 'goals', 'mind', 'archive'].forEach(tab => {
+    assert.ok(html.includes(`data-tab="${tab}"`), `Brak ikonki narzędzia data-tab="${tab}" w pasku bocznym`);
+    assert.ok(html.includes(`id="view_${tab}"`), `Brak sekcji widoku #view_${tab}`);
+  });
+  assert.ok(html.includes('id="rollingWeekGrid"'), 'Brak przesuwanego widoku tygodniowego #rollingWeekGrid pod Matrycą');
+});
+
+// 12. Przesuwany widok tygodniowy (Rolling Weekly View) automatycznie przesuwa dni do przodu
+test('Przesuwany widok tygodniowy pod Matrycą przesuwa okno dni po każdym minionym dniu (5 i 7 dni)', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.horizonDays = 5;
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  // Poniedziałek 2026-11-30 -> pokazuje Pn..Pt (30.11 .. 04.12)
+  const monCols = ctx.App.renderRollingWeek('2026-11-30');
+  assert.strictEqual(monCols.length, 5);
+  assert.strictEqual(monCols[0].date, '2026-11-30');
+  assert.strictEqual(monCols[4].date, '2026-12-04');
+
+  // Poniedziałek minął -> Wtorek 2026-12-01 na 1. miejscu, a na końcu pojawia się Sobota 2026-12-05
+  const tueCols = ctx.App.renderRollingWeek('2026-12-01');
+  assert.strictEqual(tueCols.length, 5);
+  assert.strictEqual(tueCols[0].date, '2026-12-01');
+  assert.strictEqual(tueCols[4].date, '2026-12-05');
+
+  // Przełączenie na 7 dni
+  ctx.App.setHorizonDays(7);
+  const weekCols = ctx.App.renderRollingWeek('2026-12-01');
+  assert.strictEqual(weekCols.length, 7);
+  assert.strictEqual(weekCols[6].date, '2026-12-07');
+});
+
+// 13. Moduł Posiłków (🥕): sumowanie składników i okno zakupowe 2x w tygodniu (Środa = 3 dni, Sobota = 4 dni)
+test('Moduł Posiłków (🥕) sumuje składniki (2x jajka + 2x jajka = 4x jajka) i dzieli tydzień na Środę (3 dni) i Sobotę (4 dni)', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.mealsConfig.shoppingDays = [2, 5]; // Środa i Sobota
+  st.mealsConfig.windowMode = 'from_today';
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  ctx.App.setMealSlotData('2026-12-02', 'breakfast', 'Jajecznica na szynce', '2x jajka, 100g szynka, szczypiorek', true);
+  ctx.App.setMealSlotData('2026-12-03', 'breakfast', 'Omlet', '2x jajka, 50g szynka, pomidor', true);
+  ctx.App.setMealSlotData('2026-12-06', 'lunch', 'Kurczak z ryżem', '300g kurczak, ryż', true);
+
+  // Zakupy w Środę 2026-12-02 obejmują dokładnie 3 dni: Śr (02), Czw (03), Pt (04) — bez niedzielnego obiadu!
+  const wedShop = ctx.App.getShoppingListForDate('2026-12-02');
+  assert.deepStrictEqual([...wedShop.days], ['2026-12-02', '2026-12-03', '2026-12-04']);
+  const labels = wedShop.items.map(i => i.label);
+  assert.ok(labels.includes('4x jajka'), `Brak zsumowanych 4x jajka w: ${labels.join(', ')}`);
+  assert.ok(labels.includes('150g szynka'), `Brak zsumowanej 150g szynka w: ${labels.join(', ')}`);
+  assert.ok(labels.includes('szczypiorek'));
+  assert.ok(labels.includes('pomidor'));
+  assert.ok(!labels.some(l => l.includes('kurczak')), 'Lista na Środę nie powinna zawierać posiłku z Niedzieli');
+
+  // Zakupy w Sobotę 2026-12-05 obejmują 4 dni: Sb (05), Nd (06), Pn (07), Wt (08)
+  const satShop = ctx.App.getShoppingListForDate('2026-12-05');
+  assert.deepStrictEqual([...satShop.days], ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08']);
+  assert.ok(satShop.items.some(i => i.label === '300g kurczak'));
+});
+
+// 14. Automatyczne przypomnienie zakupowe na Matrycy + bezstratne Store.merge dla posiłków
+test('Przypomnienie zakupowe wskakuje automatycznie na Matrycę bez duplikatów i synchronizuje się w Store.merge', () => {
+  const ctx = createSandbox();
+  const today = ctx.App.today();
+  const todayDow = ctx.D.dow(today);
+
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.saw = [];
+  st.mealsConfig.shoppingDays = [todayDow];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  ctx.App.setMealSlotData(today, 'breakfast', 'Tosty', '2x jajka, chleb', true);
+  ctx.App.processDueReminders();
+
+  const shopTasks = ctx.Store.state.tasks.filter(t => t.isShoppingTask);
+  assert.strictEqual(shopTasks.length, 1, 'Powinno powstać dokładnie 1 zadanie zakupowe');
+  assert.strictEqual(shopTasks[0].shopDate, today);
+
+  // Odhaczenie produktu na liście i odhaczenie całego zadania zakupowego
+  const listInfo = ctx.App.getShoppingListForDate(today);
+  ctx.App.toggleShoppingItemCheck(today, listInfo.items[0].key);
+  assert.strictEqual(ctx.App.getShoppingListForDate(today).items[0].checked, true);
+
+  ctx.App.doneTask(shopTasks[0].id);
+  ctx.App.processDueReminders();
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isShoppingTask).length, 0, 'Po odklikaniu zakupów nie może powstać duplikat tego samego dnia');
+
+  // Weryfikacja Store.merge + Store.sig dla posiłków i dań
+  const otherDevice = ctx.Seed.build();
+  delete otherDevice._isSeedOnly;
+  const merged = ctx.Store.merge(ctx.Store.state, otherDevice);
+  assert.ok(merged.mealPlan[today] && merged.mealPlan[today].breakfast.title === 'Tosty');
+  assert.strictEqual(merged.dishes.length, 1);
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

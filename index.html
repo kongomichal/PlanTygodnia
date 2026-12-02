@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=16.7">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=16.7">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=16.7">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=16.7">
-  <link rel="manifest" href="manifest.webmanifest?v=16.7">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=17.0">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=17.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=17.0">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=17.0">
+  <link rel="manifest" href="manifest.webmanifest?v=17.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=16.7">
+  <link rel="stylesheet" href="css/style.css?v=17.0">
 
   <script>
     (function () {
-      const APP_VERSION = '16.7';
+      const APP_VERSION = '17.0';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=16.7" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=17.0" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -334,46 +334,42 @@
     <header class="app-header">
       <div class="header-left">
         <div id="appIconSlot" onclick="App.cycleIcon()" title="Kliknij, aby przełączyć wariant nowej ikony"></div>
-        <span class="brand-name">Plan Tygodnia</span>
+        <span class="brand-name" style="cursor:pointer;" onclick="App.switchTab('matrix')" title="Wróć na ekran główny (Matryca)">Plan Tygodnia</span>
         <select class="year-select" id="yearSelect" onchange="App.setYear(Number(this.value))">
           <option value="2026" selected>2026</option>
         </select>
       </div>
 
-      <nav class="nav-tabs">
-        <button class="tab-btn active" data-tab="plan" onclick="App.switchTab('plan')">📅 <span
-            class="tab-label-full">Plan Tygodnia</span><span class="tab-label-mobile">Zadania</span></button>
-        <button class="tab-btn" data-tab="matrix" onclick="App.switchTab('matrix')">🧭 <span
-            class="tab-label-full">Matryca Eisenhowera</span><span class="tab-label-mobile">Matryca</span></button>
-        <button class="tab-btn desktop-only-tab" data-tab="saw" onclick="App.switchTab('saw')">🪚 Ostrzenie
-          Piły</button>
-        <button class="tab-btn" data-tab="goals" onclick="App.switchTab('goals')">🎯 Cele</button>
-        <button class="tab-btn desktop-only-tab" data-tab="mind" onclick="App.switchTab('mind')">💭 Myśli &
-          Afirmacje</button>
-        <button class="tab-btn desktop-only-tab" data-tab="archive" onclick="App.switchTab('archive')">🗄️
-          Archiwum</button>
-      </nav>
-
       <div class="header-right">
-        <button class="btn desktop-only-btn" onclick="App.openWelcome()" title="Pokaż 7 Nawyków i Moje Zasady">📜
-          Zasady</button>
-        <button class="btn btn-later" onclick="App.toggleLater()">📥 <span class="desktop-only-inline">Na później
-          </span>(<span id="laterCount">0</span>)</button>
-        <button class="btn desktop-only-btn" onclick="App.exportJSON()" title="Zapisz wszystko do pliku JSON">💾
-          JSON</button>
+        <button class="btn desktop-only-btn" onclick="App.openWelcome()" title="Pokaż 7 Nawyków i Moje Zasady">📜 Zasady</button>
+        <button class="btn desktop-only-btn" onclick="App.exportJSON()" title="Zapisz wszystko do pliku JSON">💾 JSON</button>
         <button class="btn desktop-only-btn" onclick="App.toggleTheme()" id="btnThemeToggle">🌙</button>
-        <button class="btn mobile-only-btn" onclick="App.openMobileMenu()"
-          title="Więcej opcji: Ostrzenie Piły, Afirmacje, Archiwum, Ustawienia">⚙️ Więcej</button>
+        <button class="btn mobile-only-btn" onclick="App.openMobileMenu()" title="Ustawienia, Zasady, JSON, Synchronizacja">⚙️ Ustawienia</button>
       </div>
     </header>
 
-    <!-- GŁÓWNA ZAWARTOŚĆ (IDENTYCZNIE JAK W DEMO) -->
+    <!-- PRAWY PASEK BOCZNY NARZĘDZI (STYL PANELU MURAVEN — WYŁĄCZNIE IKONKI BEZ PODPISÓW) -->
+    <aside id="tools-right-sidebar" aria-label="Pasek narzędzi">
+      <button type="button" class="tools-circle-btn tab-btn active" data-tab="matrix" onclick="App.switchTab('matrix')" data-tip="Ekran główny: Matryca & Plan 5 dni" aria-label="Matryca Eisenhowera">🧭</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="calendar" onclick="App.switchTab('calendar')" data-tip="Kalendarz miesięczny" aria-label="Kalendarz miesięczny">📅</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="meals" onclick="App.switchTab('meals')" data-tip="Posiłki & Lista zakupów" aria-label="Posiłki i zakupy">🥕</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="saw" onclick="App.switchTab('saw')" data-tip="Ostrzenie Piły (nawyki i cykle)" aria-label="Ostrzenie Piły">🪚</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="goals" onclick="App.switchTab('goals')" data-tip="Cele i podzadania" aria-label="Cele">🎯</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="mind" onclick="App.switchTab('mind')" data-tip="Myśli, cytaty i afirmacje" aria-label="Myśli i afirmacje">💭</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="archive" onclick="App.switchTab('archive')" data-tip="Archiwum wykonanych zadań" aria-label="Archiwum">🗄️</button>
+      <button type="button" class="tools-circle-btn" id="laterToolBtn" onclick="App.toggleLater()" data-tip="Na później (pomysły)" aria-label="Na później">
+        📥
+        <span class="tools-badge-count" id="laterCount">0</span>
+      </button>
+    </aside>
+
+    <!-- GŁÓWNA ZAWARTOŚĆ -->
     <main class="container">
 
-      <!-- ==================== ZAKŁADKA 1: PLAN TYGODNIA (ROLE + KALENDARZ) ==================== -->
-      <section id="view_plan" class="tab-section">
+      <!-- ==================== WIDOK GŁÓWNY: NOTATNIK + MATRYCA EISENHOWERA + PRZESUWANY WIDOK TYGODNIOWY ==================== -->
+      <section id="view_matrix" class="tab-section">
 
-        <!-- Zwięzła ściągawka Q1–Q4 nad filarami (na komputerze 1 cienka linia, na telefonie rozwijana) -->
+        <!-- Zwięzła ściągawka Q1–Q4 (na komputerze 1 cienka linia, na telefonie rozwijana) -->
         <button type="button" class="mobile-q-legend-toggle" id="mobileQLegendToggleBtn"
           onclick="App.toggleMobileQLegend()">
           ❓ Kiedy Q1 / Q2 / Q3 / Q4? ▾
@@ -385,7 +381,7 @@
           <span class="q-legend-item"><span class="q-tag q4">Q4</span> 🗑️ Zjadacze czasu (do odrzucenia)</span>
         </div>
 
-        <!-- Szybki Notatnik na stałe nad 4 filarami -->
+        <!-- Szybki Notatnik na stałe na górze ekranu głównego -->
         <div class="quick-notepad-card" id="quickPadCard">
           <div class="quick-notepad-head">
             <div class="quick-notepad-title-wrap">
@@ -419,20 +415,42 @@
             onpaste="App.onQuickPadPaste(event)"></div>
         </div>
 
-        <!-- 4 Role życiowe (4 estetyczne rubryczki obok siebie z Celem Tygodniowym w środku) -->
-        <div class="roles-grid" id="rolesGrid"></div>
+        <!-- Główna Matryca Eisenhowera -->
+        <div class="matrix-2x2" id="matrixGrid" style="margin-bottom:24px;"></div>
 
-        <!-- Pełnowymiarowy Kalendarz Miesięczny na dole -->
+        <!-- Przesuwający się widok tygodniowy (co mam zrobić każdego kolejnego dnia — automatycznie przesuwa się o miniony dzień) -->
+        <div class="section-box" id="rollingWeekSection">
+          <div class="section-head">
+            <div>
+              <h2>🗓️ Najbliższe dni — Plan dzienny</h2>
+              <p style="font-size:0.78rem; color:var(--text-muted);">
+                Widok przesuwa się automatycznie z każdym kolejnym dniem — dzisiaj zawsze na 1. miejscu, a na końcu dochodzi następny dzień.
+              </p>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" class="btn" id="horizonBtn5" onclick="App.setHorizonDays(5)">5 dni</button>
+              <button type="button" class="btn" id="horizonBtn7" onclick="App.setHorizonDays(7)">7 dni</button>
+            </div>
+          </div>
+          <div id="rollingWeekGrid" class="rolling-week-grid"></div>
+        </div>
+
+      </section>
+
+      <!-- ==================== NARZĘDZIE: PEŁNY KALENDARZ MIESIĘCZNY ==================== -->
+      <section id="view_calendar" class="tab-section" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
+        </div>
         <div class="section-box">
           <div class="section-head">
             <div>
               <h2>📅 Kalendarz przypomnień</h2>
-              <span style="font-size:0.78rem; color:var(--text-muted);">Kliknij w dowolny dzień, aby wpisać
-                przypomnienie</span>
+              <span style="font-size:0.78rem; color:var(--text-muted);">Kliknij w dowolny dzień, aby wpisać lub edytować przypomnienie</span>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
               <button class="btn" onclick="App.changeMonth(-1)">◀</button>
-              <strong id="calMonthTitle" style="min-width:140px; text-align:center;">Listopad 2026</strong>
+              <strong id="calMonthTitle" style="min-width:140px; text-align:center;">Grudzień 2026</strong>
               <button class="btn" onclick="App.changeMonth(1)">▶</button>
             </div>
           </div>
@@ -448,25 +466,21 @@
           <div class="cal-grid" id="calGrid"></div>
           <div id="calMobileRemindersList" class="cal-mobile-list"></div>
         </div>
-
       </section>
 
-      <!-- ==================== ZAKŁADKA 2: MATRYCA EISENHOWERA (OSOBNA ZAKŁADKA) ==================== -->
-      <section id="view_matrix" class="tab-section" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-          <div>
-            <h2 style="font-size:1.2rem; font-weight:800;">🧭 Matryca Eisenhowera</h2>
-            <p style="font-size:0.82rem; color:var(--text-muted);">Wszystkie Twoje zadania z tego tygodnia podzielone na
-              4 ćwiartki priorytetów</p>
-          </div>
+      <!-- ==================== NARZĘDZIE: POSIŁKI & LISTA ZAKUPÓW (🥕) ==================== -->
+      <section id="view_meals" class="tab-section" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
         </div>
-        <div class="matrix-2x2" id="matrixGrid"></div>
+        <div id="mealsModuleRoot"></div>
       </section>
 
-      <!-- ==================== ZAKŁADKA 3: OSTRZENIE PIŁY ==================== -->
+      <!-- ==================== NARZĘDZIE: OSTRZENIE PIŁY ==================== -->
       <section id="view_saw" class="tab-section" style="display:none;">
-        <button type="button" class="btn mobile-back-btn" onclick="App.switchTab('plan')">← Wróć do zadań (4
-          Role)</button>
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
+        </div>
         <div class="section-box">
           <div class="section-head">
             <div>
@@ -516,8 +530,11 @@
         </div>
       </section>
 
-      <!-- ==================== ZAKŁADKA 4: CELE (TYGODNIOWE & KWARTALNE - SMART + ARCHIWUM CELÓW) ==================== -->
+      <!-- ==================== NARZĘDZIE: CELE (TYGODNIOWE & KWARTALNE - SMART + ARCHIWUM CELÓW) ==================== -->
       <section id="view_goals" class="tab-section" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
+        </div>
         <div class="section-box" style="margin-bottom:20px;">
           <div class="section-head">
             <div>
@@ -551,10 +568,11 @@
         </div>
       </section>
 
-      <!-- ==================== ZAKŁADKA 5: MYŚLI, CYTATY & AFIRMACJE ==================== -->
+      <!-- ==================== NARZĘDZIE: MYŚLI, CYTATY & AFIRMACJE ==================== -->
       <section id="view_mind" class="tab-section" style="display:none;">
-        <button type="button" class="btn mobile-back-btn" onclick="App.switchTab('plan')">← Wróć do zadań (4
-          Role)</button>
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
+        </div>
         <div class="filter-toolbar" style="margin-bottom:14px;">
           <input type="search" id="mindSearchInput" class="input-clean filter-search-input"
             placeholder="🔍 Szukaj w afirmacjach, myślach i cytatach..." oninput="App.renderMind()">
@@ -587,10 +605,11 @@
         </div>
       </section>
 
-      <!-- ==================== ZAKŁADKA 6: ARCHIWUM WYKONANYCH ZADAŃ ==================== -->
+      <!-- ==================== NARZĘDZIE: ARCHIWUM WYKONANYCH ZADAŃ ==================== -->
       <section id="view_archive" class="tab-section" style="display:none;">
-        <button type="button" class="btn mobile-back-btn" onclick="App.switchTab('plan')">← Wróć do zadań (4
-          Role)</button>
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
+        </div>
         <div class="section-box">
           <div class="section-head">
             <div>
@@ -668,14 +687,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=16.7"></script>
+  <script src="js/firebase-config.js?v=17.0"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=16.7"></script>
-  <script src="js/seed.js?v=16.7"></script>
-  <script src="js/sync.js?v=16.7"></script>
-  <script src="js/store.js?v=16.7"></script>
-  <script src="js/app.js?v=16.7"></script>
+  <script src="js/utils.js?v=17.0"></script>
+  <script src="js/seed.js?v=17.0"></script>
+  <script src="js/sync.js?v=17.0"></script>
+  <script src="js/store.js?v=17.0"></script>
+  <script src="js/app.js?v=17.0"></script>
 
   <script>
     window.handleAuthAction = async function (type) {

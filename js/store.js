@@ -233,6 +233,65 @@ const Store = {
     if (!s.goals || typeof s.goals !== 'object') s.goals = def.goals;
     if (typeof s.quickNote !== 'string') s.quickNote = '';
     delete s.quickNotePos;
+    s.horizonDays = Number(s.horizonDays) === 7 ? 7 : 5;
+
+    if (!Array.isArray(s.dishes)) s.dishes = [];
+    s.dishes = s.dishes.filter(d => d && typeof d === 'object' && d.id && String(d.name || '').trim()).map(d => ({
+      id: String(d.id),
+      name: String(d.name || '').trim(),
+      ingredients: String(d.ingredients || '').trim(),
+      createdAt: Number(d.createdAt) || 1,
+      ...(d.updatedAt ? { updatedAt: Number(d.updatedAt) } : {})
+    }));
+
+    const rawMealPlan = (s.mealPlan && typeof s.mealPlan === 'object') ? s.mealPlan : {};
+    const cleanMealPlan = {};
+    const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
+    Object.keys(rawMealPlan).sort().forEach(dk => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return;
+      const dayObj = rawMealPlan[dk];
+      if (!dayObj || typeof dayObj !== 'object') return;
+      const cleanDay = {};
+      MEAL_SLOTS.forEach(slot => {
+        const entry = dayObj[slot];
+        if (entry && typeof entry === 'object' && String(entry.title || '').trim()) {
+          cleanDay[slot] = {
+            title: String(entry.title).trim(),
+            ingredients: String(entry.ingredients || '').trim(),
+            dishId: String(entry.dishId || '')
+          };
+        }
+      });
+      if (Object.keys(cleanDay).length > 0) {
+        cleanMealPlan[dk] = cleanDay;
+      }
+    });
+    s.mealPlan = cleanMealPlan;
+
+    const mc = (s.mealsConfig && typeof s.mealsConfig === 'object') ? s.mealsConfig : {};
+    const rawShopDays = Array.isArray(mc.shoppingDays)
+      ? [...new Set(mc.shoppingDays.map(n => parseInt(n, 10)).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b)
+      : [2, 5];
+    const cleanChecked = {};
+    if (mc.checkedItems && typeof mc.checkedItems === 'object') {
+      Object.keys(mc.checkedItems).sort().forEach(dk => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dk) && Array.isArray(mc.checkedItems[dk])) {
+          const arr = [...new Set(mc.checkedItems[dk].map(x => String(x || '').trim()).filter(Boolean))].sort();
+          if (arr.length) cleanChecked[dk] = arr;
+        }
+      });
+    }
+    s.mealsConfig = {
+      enabled: mc.enabled !== false,
+      shoppingDays: rawShopDays,
+      windowMode: mc.windowMode === 'next_days' ? 'next_days' : 'from_today',
+      q: Math.min(4, Math.max(1, parseInt(mc.q, 10) || 2)),
+      roleId: (mc.roleId && s.roles.some(r => r.id === mc.roleId)) ? mc.roleId : 'r1',
+      doneShopDates: Array.isArray(mc.doneShopDates) ? [...new Set(mc.doneShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      dismissedShopDates: Array.isArray(mc.dismissedShopDates) ? [...new Set(mc.dismissedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      spawnedShopDates: Array.isArray(mc.spawnedShopDates) ? [...new Set(mc.spawnedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      checkedItems: cleanChecked
+    };
 
     // Lata działają wyłącznie na zasadzie zapisanego tekstu w miesiącach danego roku
     const savedYears = this.getSavedYears(s);
@@ -308,6 +367,10 @@ const Store = {
       addFromDateStr(sw.startDate);
     });
 
+    Object.keys(s?.mealPlan || {}).forEach(dk => {
+      addFromDateStr(dk);
+    });
+
     if (years.size === 0) {
       years.add(new Date().getFullYear() || 2026);
     }
@@ -315,7 +378,7 @@ const Store = {
     return [...years].sort((a, b) => a - b);
   },
 
-  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
+  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'dishes', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
   baseline: {},
 
   _fp(item) {
@@ -556,6 +619,75 @@ const Store = {
     if (tqb > tqa) out.quickNote = vqb;
     else if (tqa > tqb) out.quickNote = vqa;
     else out.quickNote = (vqb !== '' ? vqb : vqa);
+
+    const tha = fa['horizonDays'] || 0;
+    const thb = fb['horizonDays'] || 0;
+    if (thb > tha) out.horizonDays = cb.horizonDays;
+    else if (tha > thb) out.horizonDays = ca.horizonDays;
+    else out.horizonDays = ca.horizonDays || cb.horizonDays || 5;
+
+    // Scalanie planu posiłków per dzień i pora posiłku
+    out.mealPlan = {};
+    const allMealDates = new Set([...Object.keys(ca.mealPlan || {}), ...Object.keys(cb.mealPlan || {})]);
+    allMealDates.forEach(dk => {
+      const ma = (ca.mealPlan && ca.mealPlan[dk]) || {};
+      const mb = (cb.mealPlan && cb.mealPlan[dk]) || {};
+      const mergedDay = {};
+      ['breakfast', 'lunch', 'dinner', 'snack'].forEach(slot => {
+        const sk = `meal:${dk}:${slot}`;
+        const tsa = fa[sk] || 0;
+        const tsb = fb[sk] || 0;
+        let winSlot = null;
+        if (tsb > tsa) winSlot = mb[slot] || null;
+        else if (tsa > tsb) winSlot = ma[slot] || null;
+        else winSlot = mb[slot] || ma[slot] || null;
+        if (winSlot && String(winSlot.title || '').trim()) {
+          mergedDay[slot] = { ...winSlot };
+        }
+      });
+      if (Object.keys(mergedDay).length > 0) out.mealPlan[dk] = mergedDay;
+    });
+
+    // Scalanie konfiguracji zakupów i odhaczonych dni zakupowych
+    const mca = ca.mealsConfig || {};
+    const mcb = cb.mealsConfig || {};
+    const tmca = fa['mealsConfig'] || 0;
+    const tmcb = fb['mealsConfig'] || 0;
+    const winMc = tmcb > tmca ? mcb : mca;
+    const mergedChecked = {};
+    const allChkDates = new Set([...Object.keys(mca.checkedItems || {}), ...Object.keys(mcb.checkedItems || {})]);
+    allChkDates.forEach(dk => {
+      const csk = `shopCheck:${dk}`;
+      const csa = fa[csk] || 0;
+      const csb = fb[csk] || 0;
+      if (csb > csa) mergedChecked[dk] = [...((mcb.checkedItems && mcb.checkedItems[dk]) || [])];
+      else if (csa > csb) mergedChecked[dk] = [...((mca.checkedItems && mca.checkedItems[dk]) || [])];
+      else mergedChecked[dk] = [...new Set([...((mca.checkedItems && mca.checkedItems[dk]) || []), ...((mcb.checkedItems && mcb.checkedItems[dk]) || [])])];
+    });
+    out.mealsConfig = {
+      ...winMc,
+      doneShopDates: [...new Set([...(mca.doneShopDates || []), ...(mcb.doneShopDates || [])])],
+      dismissedShopDates: [...new Set([...(mca.dismissedShopDates || []), ...(mcb.dismissedShopDates || [])])],
+      spawnedShopDates: [...new Set([...(mca.spawnedShopDates || []), ...(mcb.spawnedShopDates || [])])],
+      checkedItems: mergedChecked
+    };
+
+    // Zadanie zakupowe już odhaczone lub odrzucone na drugim urządzeniu nie może wisieć na aktywnej liście
+    (out.tasks || []).forEach(t => {
+      if (t && t.isShoppingTask && t.restoredFromArchive && t.shopDate) {
+        out.mealsConfig.doneShopDates = out.mealsConfig.doneShopDates.filter(d => d !== t.shopDate);
+        out.mealsConfig.dismissedShopDates = out.mealsConfig.dismissedShopDates.filter(d => d !== t.shopDate);
+      }
+    });
+    out.tasks = (out.tasks || []).filter(t => {
+      if (t && t.isShoppingTask && !t.restoredFromArchive) {
+        const sd = t.shopDate || t.scheduledDate;
+        if (sd && (out.mealsConfig.doneShopDates.includes(sd) || out.mealsConfig.dismissedShopDates.includes(sd))) {
+          return false;
+        }
+      }
+      return true;
+    });
 
     out.updatedAt = Math.max(ca.updatedAt || 0, cb.updatedAt || 0);
     return this.normalizeState(out);

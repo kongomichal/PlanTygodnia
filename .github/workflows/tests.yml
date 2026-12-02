@@ -20,3 +20,4 @@ jobs:
 
       - name: Uruchom automatyczne testy
         run: node tests/run-tests.js
+

@@ -3,3 +3,4 @@ set -e
 
 echo "🧪 Uruchamiam automatyczne testy przed commitem (tests/run-tests.js)..."
 node tests/run-tests.js
+
