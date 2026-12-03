@@ -254,7 +254,7 @@ const App = {
   startEditTask(taskId, ev) {
     if (ev && this._isInteractiveTarget(ev)) return;
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isBookTask) return; // Przypomnienia z Ostrzenia Piły, Zakupów i Książek edytuje się w ich narzędziach
+    if (!t || t.sawId || t.isShoppingTask || t.isBookTask || t.isPeopleTask) return; // Przypomnienia z modułów edytuje się w ich narzędziach
     if (ev) ev.preventDefault();
     this.editingNoteTaskId = null;
     this.editingTaskId = taskId;
@@ -278,7 +278,7 @@ const App = {
 
   saveEditTask(taskId, form) {
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isBookTask) {
+    if (!t || t.sawId || t.isShoppingTask || t.isBookTask || t.isPeopleTask) {
       this.editingTaskId = null;
       this.renderAll();
       return;
@@ -533,6 +533,10 @@ const App = {
               <span>📚 <strong>Książki & Historia czytania</strong></span>
               <span>→</span>
             </button>
+            <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('people');">
+              <span>👥 <strong>Bliscy & Rodzina</strong></span>
+              <span>→</span>
+            </button>
             <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('calendar');">
               <span>📅 <strong>Pełny Kalendarz miesięczny</strong></span>
               <span>→</span>
@@ -572,6 +576,7 @@ const App = {
     if (target === 'calendar') this.renderCalendar();
     else if (target === 'meals') this.renderMeals();
     else if (target === 'books') this.renderBooks();
+    else if (target === 'people') this.renderPeople();
     else if (target === 'later') this.renderLater();
     else if (target === 'matrix') {
       this.renderMatrix();
@@ -618,16 +623,18 @@ const App = {
   },
 
   renderTaskCardHtml(t, today, showRolePill = false) {
-    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isBookTask);
+    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isBookTask || t.isPeopleTask);
     if (!isAutoTask && this.editingTaskId === t.id) {
       return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
     }
     const isBookTask = Boolean(t.isBookTask);
     const activeBookObj = isBookTask ? this.getBookForTask(t) : null;
     const isShoppingTask = Boolean(t.isShoppingTask);
+    const isPeopleTask = Boolean(t.isPeopleTask);
+    const personObj = isPeopleTask ? (Store.state.people || []).find(p => p && p.id === t.personId) : null;
     const displayTitle = isBookTask
       ? (activeBookObj ? `📚 Książka: „${activeBookObj.title}”` : '📚 Czytanie książki')
-      : t.title;
+      : (isPeopleTask && personObj ? `👥 Zadzwoń / napisz: ${personObj.name}` : t.title);
     const r = showRolePill ? Store.state.roles.find(x => x.id === t.roleId) : null;
     const rawDiff = D.diff(today, t.scheduledDate || today);
     const delay = Math.max(0, rawDiff);
@@ -638,6 +645,7 @@ const App = {
     const desktopBadgesHtml = [
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;">🎯 Cel</span>` : '',
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
+      isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800; cursor:pointer;" onclick="App.switchTab('people')" title="Otwórz listę Bliscy & Rodzina">👥 Bliscy</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 Zakupy ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
@@ -648,6 +656,7 @@ const App = {
     const mobileBadgesHtml = [
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;" title="Podzadanie celu">🎯</span>` : '',
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
+      isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" onclick="App.switchTab('people')">👥</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
@@ -665,7 +674,7 @@ const App = {
 
     const accentBorderStyle = t.sawId
       ? 'border-left: 3px solid var(--emerald);'
-      : (isShoppingTask ? 'border-left: 3px solid var(--amber);' : (isBookTask ? 'border-left: 3px solid var(--accent);' : ''));
+      : ((isShoppingTask || isPeopleTask) ? 'border-left: 3px solid var(--amber);' : (isBookTask ? 'border-left: 3px solid var(--accent);' : ''));
 
     return `
       <div class="task-row task-row-macos ${(isBookTask || isShoppingTask) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
@@ -843,6 +852,14 @@ const App = {
         if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
         if (!bc.spawnedBookDates.includes(dStr)) bc.spawnedBookDates.push(dStr);
       }
+      if (t.isPeopleTask && Store.state.peopleConfig) {
+        const pc = Store.state.peopleConfig;
+        const wk = t.peopleWeek || D.weekStart(today);
+        if (!Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = [];
+        if (!pc.dismissedWeeks.includes(wk)) pc.dismissedWeeks.push(wk);
+        if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
+        if (!pc.spawnedWeeks.includes(wk)) pc.spawnedWeeks.push(wk);
+      }
       if (linkedRem) {
         linkedRem.date = newDate;
         linkedRem.title = t.title;
@@ -947,6 +964,15 @@ const App = {
       if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
       if (!bc.spawnedBookDates.includes(dStr)) bc.spawnedBookDates.push(dStr);
     }
+    // 6. Jeśli zadanie było tygodniowym przypomnieniem Bliscy & Rodzina — oznacz tydzień jako odrzucony
+    if (t && t.isPeopleTask && Store.state.peopleConfig) {
+      const pc = Store.state.peopleConfig;
+      const wk = t.peopleWeek || D.weekStart(this.today());
+      if (!Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = [];
+      if (!pc.dismissedWeeks.includes(wk)) pc.dismissedWeeks.push(wk);
+      if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
+      if (!pc.spawnedWeeks.includes(wk)) pc.spawnedWeeks.push(wk);
+    }
     this.save();
     this.renderAll();
   },
@@ -1037,6 +1063,32 @@ const App = {
       if (!bc.spawnedBookDates.includes(today)) bc.spawnedBookDates.push(today);
     }
 
+    if (t.isPeopleTask && Store.state.peopleConfig) {
+      const pc = Store.state.peopleConfig;
+      const wk = t.peopleWeek || D.weekStart(today);
+      const ordered = this.getOrderedPeople();
+      const pIdx = ordered.findIndex(p => p.id === t.personId);
+      const person = pIdx >= 0 ? ordered[pIdx] : null;
+      if (person) {
+        person.lastContactedAt = today;
+        person.contactCount = (person.contactCount || 0) + 1;
+        person.updatedAt = Date.now();
+        archiveTitle = `👥 Zadzwoń / napisz: ${person.name}`;
+      }
+      if (!Array.isArray(pc.doneWeeks)) pc.doneWeeks = [];
+      if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
+      const curWk = D.weekStart(today);
+      if (!pc.doneWeeks.includes(wk)) pc.doneWeeks.push(wk);
+      if (!pc.spawnedWeeks.includes(wk)) pc.spawnedWeeks.push(wk);
+      if (!pc.doneWeeks.includes(curWk)) pc.doneWeeks.push(curWk);
+      if (!pc.spawnedWeeks.includes(curWk)) pc.spawnedWeeks.push(curWk);
+      if (ordered.length > 0) {
+        const baseIdx = pIdx >= 0 ? pIdx : (pc.currentIndex % ordered.length);
+        pc.currentIndex = (baseIdx + 1) % ordered.length;
+      }
+      this.touchPeopleConfigStamp();
+    }
+
     if (t.isShoppingTask && Store.state.mealsConfig) {
       const mc = Store.state.mealsConfig;
       const shopDay = t.shopDate || t.scheduledDate || today;
@@ -1071,6 +1123,9 @@ const App = {
       isBookTask: Boolean(t.isBookTask),
       bookId: t.bookId || null,
       bookDate: t.bookDate || null,
+      isPeopleTask: Boolean(t.isPeopleTask),
+      personId: t.personId || null,
+      peopleWeek: t.peopleWeek || null,
       isShoppingTask: Boolean(t.isShoppingTask),
       shopDate: t.shopDate || null,
       isGoalSubtask: Boolean(t.isGoalSubtask),
@@ -1405,6 +1460,60 @@ const App = {
           if (!bc.spawnedBookDates.includes(latestBookCur)) bc.spawnedBookDates.push(latestBookCur);
           changed = true;
         }
+      }
+    }
+
+    // 2d. Automatyczne tygodniowe przypomnienie z modułu Bliscy & Rodzina (👥 — co tydzień następna osoba z listy)
+    const pc = Store.state.peopleConfig;
+    const orderedPeople = this.getOrderedPeople();
+    if (pc && pc.enabled !== false && orderedPeople.length > 0) {
+      if (!Array.isArray(pc.doneWeeks)) pc.doneWeeks = [];
+      if (!Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = [];
+      if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
+
+      const activePeopleTasks = (Store.state.tasks || [])
+        .filter(t => t && t.isPeopleTask)
+        .sort((a, b) => String(a.scheduledDate || '').localeCompare(String(b.scheduledDate || '')));
+
+      if (activePeopleTasks.length > 1) {
+        const dropPpl = activePeopleTasks.slice(1);
+        const dropIds = new Set(dropPpl.map(t => t.id));
+        Store.state.tasks = Store.state.tasks.filter(t => !dropIds.has(t.id));
+        changed = true;
+      }
+
+      const hasUnfinishedPeople = (Store.state.tasks || []).some(t => t && t.isPeopleTask);
+      const curWeekKey = D.weekStart(today);
+      const dueDayOffset = Math.min(6, Math.max(0, parseInt(pc.reminderDay, 10) || 0));
+      const dueDateThisWeek = D.addDays(curWeekKey, dueDayOffset);
+      const alreadyDoneThisWeek = pc.doneWeeks.includes(curWeekKey);
+      const alreadyDismissedThisWeek = pc.dismissedWeeks.includes(curWeekKey);
+      const alreadySpawnedThisWeek = pc.spawnedWeeks.includes(curWeekKey);
+      const pTaskId = `t_people_${curWeekKey}`;
+      const wasDeleted = Boolean(Store.state.deleted && Store.state.deleted['tasks:' + pTaskId]);
+
+      if (!hasUnfinishedPeople && today >= dueDateThisWeek && !alreadyDoneThisWeek && !alreadyDismissedThisWeek && !alreadySpawnedThisWeek && !wasDeleted) {
+        const safeIdx = (Math.max(0, parseInt(pc.currentIndex, 10) || 0)) % orderedPeople.length;
+        const person = orderedPeople[safeIdx];
+        if (person && !Store.state.tasks.some(t => t.id === pTaskId)) {
+          Store.state.tasks.push({
+            id: pTaskId,
+            title: `👥 Zadzwoń / napisz: ${person.name}`,
+            note: person.note || '',
+            roleId: pc.roleId || 'r3',
+            q: Number(pc.q) || 2,
+            scheduledDate: dueDateThisWeek,
+            isPeopleTask: true,
+            personId: person.id,
+            peopleWeek: curWeekKey,
+            delayDays: Math.max(0, D.diff(today, dueDateThisWeek)),
+            year: parseInt(dueDateThisWeek.slice(0, 4), 10) || Store.state.year,
+            createdAt: Date.now()
+          });
+          spawnedNewTask = true;
+        }
+        if (!pc.spawnedWeeks.includes(curWeekKey)) pc.spawnedWeeks.push(curWeekKey);
+        changed = true;
       }
     }
 
@@ -3253,6 +3362,20 @@ const App = {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
     }
 
+    if (item.isPeopleTask) {
+      const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
+      restoredTask.isPeopleTask = true;
+      restoredTask.personId = item.personId || null;
+      restoredTask.peopleWeek = targetWeek;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.peopleConfig) {
+        const pc = Store.state.peopleConfig;
+        if (Array.isArray(pc.doneWeeks)) pc.doneWeeks = pc.doneWeeks.filter(w => w !== targetWeek);
+        if (Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = pc.dismissedWeeks.filter(w => w !== targetWeek);
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
+    }
+
     if (item.remId) {
       restoredTask.remId = item.remId;
       restoredTask.fromCalendarDate = item.fromCalendarDate || item.scheduledDate || today;
@@ -3706,6 +3829,20 @@ const App = {
     this.touchBooksConfigStamp();
     if (!bc.enabled) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
+    }
+
+    if (item.isPeopleTask) {
+      const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
+      restoredTask.isPeopleTask = true;
+      restoredTask.personId = item.personId || null;
+      restoredTask.peopleWeek = targetWeek;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.peopleConfig) {
+        const pc = Store.state.peopleConfig;
+        if (Array.isArray(pc.doneWeeks)) pc.doneWeeks = pc.doneWeeks.filter(w => w !== targetWeek);
+        if (Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = pc.dismissedWeeks.filter(w => w !== targetWeek);
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
     } else {
       this.processDueReminders();
     }
@@ -4009,6 +4146,20 @@ const App = {
     const nextReading = this.getActiveReadingBook();
     if (!nextReading) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
+    }
+
+    if (item.isPeopleTask) {
+      const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
+      restoredTask.isPeopleTask = true;
+      restoredTask.personId = item.personId || null;
+      restoredTask.peopleWeek = targetWeek;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.peopleConfig) {
+        const pc = Store.state.peopleConfig;
+        if (Array.isArray(pc.doneWeeks)) pc.doneWeeks = pc.doneWeeks.filter(w => w !== targetWeek);
+        if (Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = pc.dismissedWeeks.filter(w => w !== targetWeek);
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
     } else {
       (Store.state.tasks || []).forEach(t => {
         if (t && t.isBookTask && t.bookId === bookId) {
@@ -4788,6 +4939,20 @@ const App = {
         }
       }
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
+    }
+
+    if (item.isPeopleTask) {
+      const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
+      restoredTask.isPeopleTask = true;
+      restoredTask.personId = item.personId || null;
+      restoredTask.peopleWeek = targetWeek;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.peopleConfig) {
+        const pc = Store.state.peopleConfig;
+        if (Array.isArray(pc.doneWeeks)) pc.doneWeeks = pc.doneWeeks.filter(w => w !== targetWeek);
+        if (Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = pc.dismissedWeeks.filter(w => w !== targetWeek);
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
     } else {
       this.processDueReminders();
     }
@@ -5327,6 +5492,449 @@ const App = {
     `;
   },
 
+  /* ============================================================================
+     MODUŁ BLISCY & RODZINA (👥 — ROTACYJNE PRZYPOMNIENIA CO TYDZIEŃ)
+     ============================================================================ */
+  getOrderedPeople() {
+    return [...(Store.state.people || [])]
+      .filter(p => p && p.id && String(p.name || '').trim())
+      .sort((a, b) => {
+        const oa = typeof a.order === 'number' ? a.order : 9999;
+        const ob = typeof b.order === 'number' ? b.order : 9999;
+        if (oa !== ob) return oa - ob;
+        return (a.createdAt || 0) - (b.createdAt || 0);
+      });
+  },
+
+  getCurrentPerson() {
+    const ordered = this.getOrderedPeople();
+    if (!ordered.length) return null;
+    const idx = Math.max(0, parseInt(Store.state.peopleConfig?.currentIndex, 10) || 0) % ordered.length;
+    return ordered[idx];
+  },
+
+  touchPeopleConfigStamp() {
+    if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
+    Store.state.fieldStamps['peopleConfig'] = Date.now();
+  },
+
+  addPerson(nameVal, noteVal = '') {
+    const name = String(nameVal || '').trim();
+    if (!name) return null;
+    if (!Array.isArray(Store.state.people)) Store.state.people = [];
+    const ordered = this.getOrderedPeople();
+    const maxOrder = ordered.length ? Math.max(...ordered.map(p => Number(p.order) || 0)) + 1 : 0;
+    const now = Date.now();
+    const person = {
+      id: 'ppl_' + now + '_' + Math.floor(Math.random() * 1000),
+      name,
+      note: String(noteVal || '').trim(),
+      order: maxOrder,
+      lastContactedAt: '',
+      contactCount: 0,
+      createdAt: now,
+      updatedAt: now
+    };
+    Store.state.people.push(person);
+    return person;
+  },
+
+  submitAddPerson(form) {
+    if (!form) return;
+    const name = form.name ? form.name.value.trim() : '';
+    const note = form.note ? form.note.value.trim() : '';
+    if (!name) return;
+    this.addPerson(name, note);
+    form.name.value = '';
+    if (form.note) form.note.value = '';
+    this.processDueReminders();
+    this.save();
+    this.renderAll();
+  },
+
+  openEditPersonModal(personId) {
+    const root = document.getElementById('modalRoot');
+    const p = (Store.state.people || []).find(x => x && x.id === personId);
+    if (!root || !p) return;
+
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
+        <div class="modal" style="max-width:440px;">
+          <div class="modal-header">
+            <h3 style="font-size:1.05rem; font-weight:800;">✏️ Edytuj osobę</h3>
+            <button type="button" class="btn" onclick="App.closeModal()">✕</button>
+          </div>
+          <form onsubmit="event.preventDefault(); App.saveEditPerson('${p.id}', this);" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">👤 Imię / osoba:</label>
+              <input type="text" name="name" class="input-clean" style="font-weight:700;" value="${this.esc(p.name)}" required autofocus>
+            </div>
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📝 Notatka / temat rozmowy (opcjonalnie):</label>
+              <input type="text" name="note" class="input-clean" value="${this.esc(p.note || '')}" placeholder="np. zapytać o zdrowie, zaprosić na kawę...">
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
+              <button type="submit" class="btn btn-primary">✓ Zapisz</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  saveEditPerson(personId, form) {
+    const p = (Store.state.people || []).find(x => x && x.id === personId);
+    if (!p || !form) return;
+    const name = form.name ? form.name.value.trim() : '';
+    if (!name) return;
+    p.name = name;
+    p.note = form.note ? form.note.value.trim() : '';
+    p.updatedAt = Date.now();
+    (Store.state.tasks || []).forEach(t => {
+      if (t && t.isPeopleTask && t.personId === p.id) {
+        t.title = `👥 Zadzwoń / napisz: ${p.name}`;
+        t.note = p.note || '';
+      }
+    });
+    this.save();
+    this.closeModal();
+    this.renderAll();
+  },
+
+  deletePerson(personId) {
+    const p = (Store.state.people || []).find(x => x && x.id === personId);
+    const label = p ? `„${p.name}”` : 'tę osobę';
+    if (!confirm(`Czy na pewno chcesz usunąć ${label} z listy Bliscy & Rodzina?`)) return;
+    Store.state.people = (Store.state.people || []).filter(x => x && x.id !== personId);
+    const ordered = this.getOrderedPeople();
+    ordered.forEach((item, i) => { item.order = i; });
+    if (Store.state.peopleConfig) {
+      Store.state.peopleConfig.currentIndex = ordered.length ? (Store.state.peopleConfig.currentIndex % ordered.length) : 0;
+      this.touchPeopleConfigStamp();
+    }
+    const nextPerson = this.getCurrentPerson();
+    if (!nextPerson) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
+    } else {
+      (Store.state.tasks || []).forEach(t => {
+        if (t && t.isPeopleTask && t.personId === personId) {
+          t.personId = nextPerson.id;
+          t.title = `👥 Zadzwoń / napisz: ${nextPerson.name}`;
+          t.note = nextPerson.note || '';
+        }
+      });
+    }
+    this.save();
+    this.renderAll();
+  },
+
+  movePersonOrder(personId, delta) {
+    const ordered = this.getOrderedPeople();
+    const idx = ordered.findIndex(p => p.id === personId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= ordered.length) return;
+    const tmp = ordered[idx];
+    ordered[idx] = ordered[targetIdx];
+    ordered[targetIdx] = tmp;
+    const now = Date.now();
+    ordered.forEach((p, i) => {
+      p.order = i;
+      p.updatedAt = now;
+    });
+    this.save();
+    this.renderPeople();
+  },
+
+  setCurrentPerson(personId) {
+    const ordered = this.getOrderedPeople();
+    const idx = ordered.findIndex(p => p.id === personId);
+    if (idx < 0 || !Store.state.peopleConfig) return;
+    Store.state.peopleConfig.currentIndex = idx;
+    this.touchPeopleConfigStamp();
+    const person = ordered[idx];
+    (Store.state.tasks || []).forEach(t => {
+      if (t && t.isPeopleTask) {
+        t.personId = person.id;
+        t.title = `👥 Zadzwoń / napisz: ${person.name}`;
+        t.note = person.note || '';
+      }
+    });
+    this.save();
+    this.renderAll();
+  },
+
+  skipToNextPerson() {
+    const ordered = this.getOrderedPeople();
+    if (ordered.length <= 1 || !Store.state.peopleConfig) return;
+    const nextIdx = ((Store.state.peopleConfig.currentIndex || 0) + 1) % ordered.length;
+    this.setCurrentPerson(ordered[nextIdx].id);
+  },
+
+  completeCurrentPersonThisWeek() {
+    const existingTask = (Store.state.tasks || []).find(t => t && t.isPeopleTask);
+    if (existingTask) {
+      this.doneTask(existingTask.id);
+      return;
+    }
+    const person = this.getCurrentPerson();
+    const pc = Store.state.peopleConfig;
+    if (!person || !pc) return;
+    const today = this.today();
+    const curWk = D.weekStart(today);
+    const ordered = this.getOrderedPeople();
+    const idx = ordered.findIndex(p => p.id === person.id);
+
+    person.lastContactedAt = today;
+    person.contactCount = (person.contactCount || 0) + 1;
+    person.updatedAt = Date.now();
+    if (!Array.isArray(pc.doneWeeks)) pc.doneWeeks = [];
+    if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
+    if (!pc.doneWeeks.includes(curWk)) pc.doneWeeks.push(curWk);
+    if (!pc.spawnedWeeks.includes(curWk)) pc.spawnedWeeks.push(curWk);
+    pc.currentIndex = ordered.length ? ((idx + 1) % ordered.length) : 0;
+    this.touchPeopleConfigStamp();
+
+    const now = new Date();
+    const stamp = `${today} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    Store.state.archive.unshift({
+      id: 'ar_' + Date.now(),
+      title: `👥 Zadzwoń / napisz: ${person.name}`,
+      origTitle: `👥 Zadzwoń / napisz: ${person.name}`,
+      note: person.note || '',
+      roleId: pc.roleId || 'r3',
+      q: pc.q || 2,
+      scheduledDate: today,
+      isPeopleTask: true,
+      personId: person.id,
+      peopleWeek: curWk,
+      doneDay: today,
+      delayDays: 0,
+      doneAt: stamp,
+      year: Store.state.year,
+      createdAt: Date.now()
+    });
+    this.save();
+    this.renderAll();
+  },
+
+  spawnPeopleTaskNow() {
+    const pc = Store.state.peopleConfig;
+    const person = this.getCurrentPerson();
+    if (!pc || !person) return;
+    if ((Store.state.tasks || []).some(t => t && t.isPeopleTask)) {
+      this.switchTab('matrix');
+      return;
+    }
+    const today = this.today();
+    const curWk = D.weekStart(today);
+    pc.doneWeeks = (pc.doneWeeks || []).filter(w => w !== curWk);
+    pc.dismissedWeeks = (pc.dismissedWeeks || []).filter(w => w !== curWk);
+    if (Store.state.deleted) delete Store.state.deleted[`tasks:t_people_${curWk}`];
+    if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
+    if (!pc.spawnedWeeks.includes(curWk)) pc.spawnedWeeks.push(curWk);
+
+    Store.state.tasks.push({
+      id: `t_people_${curWk}`,
+      title: `👥 Zadzwoń / napisz: ${person.name}`,
+      note: person.note || '',
+      roleId: pc.roleId || 'r3',
+      q: Number(pc.q) || 2,
+      scheduledDate: today,
+      isPeopleTask: true,
+      personId: person.id,
+      peopleWeek: curWk,
+      delayDays: 0,
+      year: Store.state.year,
+      createdAt: Date.now()
+    });
+    this.touchPeopleConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  togglePeopleEnabled() {
+    const pc = Store.state.peopleConfig;
+    if (!pc) return;
+    pc.enabled = !pc.enabled;
+    this.touchPeopleConfigStamp();
+    if (!pc.enabled) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
+    } else {
+      this.processDueReminders();
+    }
+    this.save();
+    this.renderAll();
+  },
+
+  setPeopleReminderDay(dowIdx) {
+    const pc = Store.state.peopleConfig;
+    if (!pc) return;
+    pc.reminderDay = Math.min(6, Math.max(0, parseInt(dowIdx, 10) || 0));
+    this.touchPeopleConfigStamp();
+    this.processDueReminders();
+    this.save();
+    this.renderAll();
+  },
+
+  setPeopleQ(qVal) {
+    const pc = Store.state.peopleConfig;
+    if (!pc) return;
+    pc.q = Math.min(4, Math.max(1, parseInt(qVal, 10) || 2));
+    (Store.state.tasks || []).forEach(t => { if (t.isPeopleTask) t.q = pc.q; });
+    this.touchPeopleConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  setPeopleRole(roleId) {
+    const pc = Store.state.peopleConfig;
+    if (!pc) return;
+    pc.roleId = roleId || 'r3';
+    (Store.state.tasks || []).forEach(t => { if (t.isPeopleTask) t.roleId = pc.roleId; });
+    this.touchPeopleConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  renderPeople() {
+    const root = document.getElementById('peopleModuleRoot');
+    if (!root) return;
+
+    const today = this.today();
+    const curWk = D.weekStart(today);
+    const ordered = this.getOrderedPeople();
+    const pc = Store.state.peopleConfig || { enabled: true, reminderDay: 5, currentIndex: 0, q: 2, roleId: 'r3', doneWeeks: [] };
+    const dowShort = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
+    const dowFull = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
+    const curIdx = ordered.length ? (Math.max(0, parseInt(pc.currentIndex, 10) || 0) % ordered.length) : 0;
+    const currentPerson = ordered.length ? ordered[curIdx] : null;
+    const doneThisWeek = (pc.doneWeeks || []).includes(curWk);
+    const isOnMatrix = (Store.state.tasks || []).some(t => t && t.isPeopleTask);
+
+    root.innerHTML = `
+      <!-- 1. OSOBA NA TEN TYDZIEŃ I USTAWIENIA PRZYPOMNIENIA -->
+      <div class="section-box" style="margin-bottom:20px;">
+        <div class="section-head">
+          <div>
+            <h2>👥 Bliscy & Rodzina — Kontakt co tydzień</h2>
+            <p style="font-size:0.8rem; color:var(--text-muted);">
+              Co tydzień system przypomni Ci, do której kolejnej osoby z Twojej listy warto zadzwonić lub napisać. Po odklikaniu automatycznie przechodzi na następną osobę w kolejnym tygodniu.
+            </p>
+          </div>
+        </div>
+
+        ${currentPerson ? `
+          <div style="background:var(--surface-alt); border:1.5px solid ${doneThisWeek ? 'var(--emerald)' : 'var(--amber)'}; border-radius:var(--radius-md); padding:14px 16px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <div>
+              <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:${doneThisWeek ? 'var(--emerald)' : 'var(--amber)'};">
+                ${doneThisWeek ? '✅ W tym tygodniu kontakt już odklikany · Następna osoba w kolejce:' : '📞 Do kogo zadzwonić / napisać w tym tygodniu:'}
+              </div>
+              <div style="font-size:1.05rem; font-weight:800; margin-top:3px;">👤 ${this.esc(currentPerson.name)}</div>
+              ${currentPerson.note ? `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">📝 ${this.esc(currentPerson.note)}</div>` : ''}
+              <div style="font-size:0.72rem; color:var(--text-dim); margin-top:4px;">
+                ${currentPerson.lastContactedAt ? `Ostatni kontakt: ${this.esc(currentPerson.lastContactedAt)} (łącznie: ${currentPerson.contactCount || 0}×)` : 'Jeszcze nie odklikano kontaktu'}
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              ${!doneThisWeek ? `
+                <button type="button" class="btn btn-primary" onclick="App.completeCurrentPersonThisWeek()">✓ Zadzwoń / napisane — odklikaj</button>
+                ${!isOnMatrix ? `<button type="button" class="btn" onclick="App.spawnPeopleTaskNow()">+ Wrzuć na Matrycę teraz</button>` : `<span style="font-size:0.72rem; font-weight:800; color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); padding:4px 9px; border-radius:999px;">✓ Na Matrycy</span>`}
+              ` : ''}
+              ${ordered.length > 1 ? `<button type="button" class="btn" onclick="App.skipToNextPerson()" title="Przesuń kolejkę na następną osobę">⏭️ Następna osoba</button>` : ''}
+            </div>
+          </div>
+        ` : `
+          <div style="background:var(--surface-alt); border:1px dashed var(--border); border-radius:var(--radius-md); padding:16px; margin-bottom:14px; font-size:0.82rem; color:var(--text-muted);">
+            Dodaj poniżej swoje bliskie osoby (rodzinę, przyjaciół), aby system co tydzień przypominał Ci o kolejnej osobie z listy.
+          </div>
+        `}
+
+        <!-- Pasek konfiguracji przypomnienia tygodniowego -->
+        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md);">
+          <button type="button" class="btn ${pc.enabled !== false ? 'btn-primary' : ''}" style="padding:5px 11px; font-size:0.74rem;" onclick="App.togglePeopleEnabled()">
+            ${pc.enabled !== false ? '🔔 Przypomnienie co tydzień WŁ.' : '🔕 Przypomnienie wyłączone'}
+          </button>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted);">Dzień przypomnienia (${dowFull[pc.reminderDay ?? 5]}):</span>
+            <div class="week-dots">
+              ${dowShort.map((lbl, idx) => `
+                <button type="button" class="dot-btn ${(pc.reminderDay ?? 5) === idx ? 'done' : ''}" onclick="App.setPeopleReminderDay(${idx})" title="Ustaw dzień przypomnienia: ${dowFull[idx]}">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:700;" onchange="App.setPeopleQ(this.value)">
+              <option value="1" ${(pc.q || 2) === 1 ? 'selected' : ''}>🔥 Q1</option>
+              <option value="2" ${(pc.q || 2) === 2 ? 'selected' : ''}>💎 Q2</option>
+              <option value="3" ${(pc.q || 2) === 3 ? 'selected' : ''}>⚡ Q3</option>
+              <option value="4" ${(pc.q || 2) === 4 ? 'selected' : ''}>🗑️ Q4</option>
+            </select>
+            <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:600;" onchange="App.setPeopleRole(this.value)">
+              ${Store.state.roles.map(r => `<option value="${r.id}" ${pc.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. LISTA OSÓB (KOLEJKA ROTACYJNA) + DOPISYWANIE NOWYCH OSÓB -->
+      <div class="section-box">
+        <div class="section-head">
+          <div>
+            <h2>📋 Lista osób (${ordered.length})</h2>
+            <p style="font-size:0.8rem; color:var(--text-muted);">
+              Dopisz osoby z rodziny lub bliskich — system przechodzi przez tę listę po kolei co tydzień, a po dojściu do końca zaczyna od nowa.
+            </p>
+          </div>
+        </div>
+
+        <form onsubmit="event.preventDefault(); App.submitAddPerson(this);" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 12px; margin-bottom:14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md);">
+          <input type="text" name="name" class="input-clean" style="flex:1; min-width:170px; font-weight:700;" placeholder="+ Imię i kto to (np. Babcia Ola, Wujek Marek...)" required>
+          <input type="text" name="note" class="input-clean" style="flex:1; min-width:170px;" placeholder="Notatka (opcjonalnie, np. zapytać o zdrowie)">
+          <button type="submit" class="btn btn-primary" style="padding:7px 14px; font-size:0.78rem; white-space:nowrap;">+ Dodaj osobę</button>
+        </form>
+
+        ${ordered.length ? `
+          <div class="books-history-list">
+            ${ordered.map((p, idx) => {
+              const offset = (idx - curIdx + ordered.length) % ordered.length;
+              const isCurrent = offset === 0;
+              const queueLabel = isCurrent
+                ? (doneThisWeek ? '⏭️ Następny tydzień' : '📞 Teraz (ten tydzień)')
+                : (offset === 1 ? (doneThisWeek ? 'Za 2 tyg.' : 'Za tydzień') : `Za ${doneThisWeek ? offset + 1 : offset} tyg.`);
+              return `
+                <div class="book-history-row ${isCurrent ? 'is-reading' : ''}">
+                  <div style="display:flex; flex-direction:column; gap:3px; min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <span style="font-size:0.72rem; font-weight:800; color:var(--text-dim);">#${idx + 1}</span>
+                      <strong style="font-size:0.9rem;">👤 ${this.esc(p.name)}</strong>
+                      <span class="book-days-pill">${queueLabel}</span>
+                    </div>
+                    <div style="font-size:0.74rem; color:var(--text-muted); display:flex; gap:12px; flex-wrap:wrap;">
+                      ${p.note ? `<span>📝 ${this.esc(p.note)}</span>` : ''}
+                      <span>${p.lastContactedAt ? `✓ Ostatnio: ${this.esc(p.lastContactedAt)} (${p.contactCount || 0}×)` : 'Jeszcze bez odklikanego kontaktu'}</span>
+                    </div>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:5px; flex-shrink:0; flex-wrap:wrap;">
+                    ${!isCurrent ? `<button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.setCurrentPerson('${p.id}')" title="Ustaw jako osobę na ten tydzień">📞 Teraz</button>` : ''}
+                    <button type="button" class="btn" style="padding:3px 7px; font-size:0.72rem;" onclick="App.movePersonOrder('${p.id}', -1)" ${idx === 0 ? 'disabled' : ''} title="Przesuń wyżej">↑</button>
+                    <button type="button" class="btn" style="padding:3px 7px; font-size:0.72rem;" onclick="App.movePersonOrder('${p.id}', 1)" ${idx === ordered.length - 1 ? 'disabled' : ''} title="Przesuń niżej">↓</button>
+                    <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.openEditPersonModal('${p.id}')">✏️</button>
+                    <button type="button" class="btn" style="padding:3px 7px; font-size:0.72rem;" onclick="App.deletePerson('${p.id}')" title="Usuń osobę">✕</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div style="font-size:0.82rem; color:var(--text-dim); padding:12px 0;">
+            Lista jest pusta — dodaj pierwszą osobę powyżej.
+          </div>
+        `}
+      </div>
+    `;
+  },
+
   renderAll() {
     let authActive = false;
     try { authActive = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
@@ -5346,6 +5954,7 @@ const App = {
     this.renderCalendar();
     this.renderMeals();
     this.renderBooks();
+    this.renderPeople();
     this.renderSaw();
     this.renderGoals();
     this.renderMind();

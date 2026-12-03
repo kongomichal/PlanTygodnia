@@ -95,6 +95,7 @@ function createSandbox() {
           id === 'rollingWeekGrid' ||
           id === 'mealsModuleRoot' ||
           id === 'booksModuleRoot' ||
+          id === 'peopleModuleRoot' ||
           id === 'matrixGrid' ||
           id === 'horizonBtn5' ||
           id === 'horizonBtn7' ||
@@ -377,7 +378,7 @@ test('Układ v18.0: pasek boczny #tools-right-sidebar (w tym books 📚), brak 4
   assert.ok(!html.includes('id="rolesGrid"'), 'Siatka 4 filarów (#rolesGrid) nie została usunięta');
   assert.ok(!html.includes('Konfiguruj Książkę'), 'Stary przycisk Konfiguruj Książkę nie został usunięty z Ostrzenia Piły');
   assert.ok(!html.includes('id="laterDrawer"'), 'Stara wąska szuflada #laterDrawer nie została zamieniona na pełny widok #view_later');
-  ['matrix', 'calendar', 'meals', 'books', 'saw', 'goals', 'mind', 'archive', 'later'].forEach(tab => {
+  ['matrix', 'calendar', 'meals', 'books', 'people', 'saw', 'goals', 'mind', 'archive', 'later'].forEach(tab => {
     assert.ok(html.includes(`data-tab="${tab}"`), `Brak ikonki narzędzia data-tab="${tab}" w pasku bocznym`);
     assert.ok(html.includes(`id="view_${tab}"`), `Brak sekcji widoku #view_${tab}`);
   });
@@ -651,6 +652,56 @@ test('Ekran powitalny pokazuje wyłącznie Afirmację i Cytat, blokuje zamknięc
   other.welcomeAckDay = '';
   const merged = ctx.Store.merge(other, ctx.Store.state);
   assert.strictEqual(merged.welcomeAckDay, ctx.App.getCompassDayKey());
+});
+
+// 18. Moduł Bliscy & Rodzina (👥): tygodniowa rotacja osób, brak duplikatów w tym samym tygodniu i synchronizacja
+test('Moduł Bliscy & Rodzina (👥): co tydzień przypomina kolejną osobę z listy i zawija po końcu kolejki', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.saw = [];
+  const today = ctx.App.today();
+  st.peopleConfig.reminderDay = ctx.D.dow(today); // Przypomnienie wypada dzisiaj
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  ctx.App.addPerson('Babcia Ola', 'Zapytać o zdrowie');
+  ctx.App.addPerson('Wujek Marek', 'Porozmawiać o remoncie');
+  ctx.App.processDueReminders();
+
+  // W tym tygodniu powinno wyskoczyć zadanie dla Babci Oli (1. osoby z listy)
+  let pTasks = ctx.Store.state.tasks.filter(t => t.isPeopleTask);
+  assert.strictEqual(pTasks.length, 1);
+  assert.ok(pTasks[0].title.includes('Babcia Ola'));
+
+  // Po odklikaniu Babci Oli kolejka przesuwa się na Wujka Marka i w tym samym tygodniu NIE wyskakuje duplikat
+  ctx.App.doneTask(pTasks[0].id);
+  ctx.App.processDueReminders();
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isPeopleTask).length, 0);
+  assert.strictEqual(ctx.App.getCurrentPerson().name, 'Wujek Marek');
+
+  // Symulacja kolejnego tygodnia: wyskakuje Wujek Marek
+  const nextWeekDate = ctx.D.addDays(today, 7);
+  ctx.App.today = () => nextWeekDate;
+  ctx.App.processDueReminders();
+  pTasks = ctx.Store.state.tasks.filter(t => t.isPeopleTask);
+  assert.strictEqual(pTasks.length, 1);
+  assert.ok(pTasks[0].title.includes('Wujek Marek'));
+
+  // Po odklikaniu Wujka Marka kolejka zawija z powrotem na Babcię Olę
+  ctx.App.doneTask(pTasks[0].id);
+  assert.strictEqual(ctx.App.getCurrentPerson().name, 'Babcia Ola');
+
+  // Renderowanie widoku i Store.merge
+  ctx.App.renderPeople();
+  const html = ctx._elements.get('peopleModuleRoot').innerHTML;
+  assert.ok(html.includes('Babcia Ola') && html.includes('Wujek Marek'));
+
+  const other = ctx.Seed.build();
+  delete other._isSeedOnly;
+  const merged = ctx.Store.merge(ctx.Store.state, other);
+  assert.strictEqual(merged.people.length, 2);
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

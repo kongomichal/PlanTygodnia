@@ -77,6 +77,17 @@ const Seed = {
         dismissedBookDates: [],
         spawnedBookDates: []
       },
+      people: [],
+      peopleConfig: {
+        enabled: true,
+        reminderDay: 5,
+        currentIndex: 0,
+        q: 2,
+        roleId: 'r3',
+        doneWeeks: [],
+        dismissedWeeks: [],
+        spawnedWeeks: []
+      },
       tasks: [],
       later: [],
       laterFolders: [],

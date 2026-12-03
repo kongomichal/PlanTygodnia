@@ -328,6 +328,32 @@ const Store = {
       spawnedBookDates: Array.isArray(bc.spawnedBookDates) ? [...new Set(bc.spawnedBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : []
     };
 
+    // Normalizacja modułu Bliscy & Rodzina (👥) — rotacja telefonów co tydzień
+    if (!Array.isArray(s.people)) s.people = [];
+    s.people = s.people.filter(p => p && typeof p === 'object' && p.id && String(p.name || '').trim()).map((p, idx) => ({
+      id: String(p.id),
+      name: String(p.name).trim(),
+      note: String(p.note || '').trim(),
+      order: typeof p.order === 'number' && !isNaN(p.order) ? p.order : idx,
+      lastContactedAt: /^\d{4}-\d{2}-\d{2}$/.test(String(p.lastContactedAt || '')) ? String(p.lastContactedAt) : '',
+      contactCount: Math.max(0, parseInt(p.contactCount, 10) || 0),
+      createdAt: Number(p.createdAt) || 1,
+      ...(p.updatedAt ? { updatedAt: Number(p.updatedAt) } : {})
+    }));
+
+    const pc = (s.peopleConfig && typeof s.peopleConfig === 'object') ? s.peopleConfig : {};
+    const rawRemDay = parseInt(pc.reminderDay, 10);
+    s.peopleConfig = {
+      enabled: pc.enabled !== false,
+      reminderDay: (!isNaN(rawRemDay) && rawRemDay >= 0 && rawRemDay <= 6) ? rawRemDay : 5,
+      currentIndex: Math.max(0, parseInt(pc.currentIndex, 10) || 0),
+      q: Math.min(4, Math.max(1, parseInt(pc.q, 10) || 2)),
+      roleId: (pc.roleId && s.roles.some(r => r.id === pc.roleId)) ? pc.roleId : 'r3',
+      doneWeeks: Array.isArray(pc.doneWeeks) ? [...new Set(pc.doneWeeks.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      dismissedWeeks: Array.isArray(pc.dismissedWeeks) ? [...new Set(pc.dismissedWeeks.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      spawnedWeeks: Array.isArray(pc.spawnedWeeks) ? [...new Set(pc.spawnedWeeks.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : []
+    };
+
     // Lata działają wyłącznie na zasadzie zapisanego tekstu w miesiącach danego roku
     const savedYears = this.getSavedYears(s);
     if (!savedYears.includes(Number(s.year))) {
@@ -413,7 +439,7 @@ const Store = {
     return [...years].sort((a, b) => a - b);
   },
 
-  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'dishes', 'books', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
+  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'dishes', 'books', 'people', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
   baseline: {},
   baselineStamps: {},
 
@@ -745,6 +771,37 @@ const Store = {
         const doneBooks = out.booksConfig.doneBookDates || [];
         const dismBooks = out.booksConfig.dismissedBookDates || [];
         if (bd && (doneBooks.includes(bd) || dismBooks.includes(bd) || doneBooks.some(doneD => doneD >= bd))) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    // Scalanie konfiguracji modułu Bliscy & Rodzina (👥)
+    const pca = ca.peopleConfig || {};
+    const pcb = cb.peopleConfig || {};
+    const tpca = fa['peopleConfig'] || 0;
+    const tpcb = fb['peopleConfig'] || 0;
+    const winPc = tpcb > tpca ? pcb : pca;
+    out.peopleConfig = {
+      ...winPc,
+      doneWeeks: [...new Set([...(pca.doneWeeks || []), ...(pcb.doneWeeks || [])])],
+      dismissedWeeks: [...new Set([...(pca.dismissedWeeks || []), ...(pcb.dismissedWeeks || [])])],
+      spawnedWeeks: [...new Set([...(pca.spawnedWeeks || []), ...(pcb.spawnedWeeks || [])])]
+    };
+
+    (out.tasks || []).forEach(t => {
+      if (t && t.isPeopleTask && t.restoredFromArchive && t.peopleWeek) {
+        out.peopleConfig.doneWeeks = out.peopleConfig.doneWeeks.filter(w => w !== t.peopleWeek);
+        out.peopleConfig.dismissedWeeks = out.peopleConfig.dismissedWeeks.filter(w => w !== t.peopleWeek);
+      }
+    });
+    out.tasks = (out.tasks || []).filter(t => {
+      if (t && t.isPeopleTask && !t.restoredFromArchive) {
+        const pw = t.peopleWeek;
+        const doneW = out.peopleConfig.doneWeeks || [];
+        const dismW = out.peopleConfig.dismissedWeeks || [];
+        if (pw && (doneW.includes(pw) || dismW.includes(pw) || doneW.some(dw => dw >= pw))) {
           return false;
         }
       }
