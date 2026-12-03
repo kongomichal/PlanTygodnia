@@ -464,6 +464,98 @@ test('Przypomnienie zakupowe wskakuje automatycznie na Matrycę bez duplikatów 
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
+// 15. Synchronizacja komputer -> telefon: zadania odklikane na komputerze nie wracają po otwarciu telefonu
+test('Synchronizacja komputer -> telefon: odklikane zadania, cele, kalendarz, zakupy i Ostrzenie Piły nie wracają na telefonie', () => {
+  const ctx = createSandbox();
+  const today = ctx.App.today();
+  const twoDaysAgo = ctx.D.addDays(today, -2);
+  const futureClockSkew = Date.now() + 60000; // Telefon z zegarem +60s do przodu
+
+  // Wspólny stan początkowy (na telefonie i komputerze)
+  const base = ctx.Seed.build();
+  delete base._isSeedOnly;
+  base.saw = [{
+    id: 's_daily',
+    title: 'Biblia',
+    roleId: 'r2',
+    q: 2,
+    freq: 'weekdays',
+    activeDays: [0, 1, 2, 3, 4, 5, 6],
+    startDate: twoDaysAgo,
+    doneDays: [],
+    spawnedDates: [twoDaysAgo, today],
+    dismissedDays: [],
+    createdAt: 100
+  }];
+  base.reminders = [
+    { id: 'c_cal1', date: today, title: 'Faktura ZUS', note: '', roleId: 'r4', q: 1, activatedTaskId: `t_cal_c_cal1_${today}`, done: false, createdAt: 100 },
+    { id: 'c_goal_1', date: today, title: 'Podzadanie celu', note: '', roleId: 'r3', q: 2, isGoalSubtask: true, activatedTaskId: 't_goal_1', done: false, createdAt: 100 }
+  ];
+  base.tasks = [
+    { id: 't_reg_1', title: 'Zwykłe zadanie', roleId: 'r1', q: 1, scheduledDate: twoDaysAgo, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100, updatedAt: futureClockSkew },
+    { id: `t_cal_c_cal1_${today}`, remId: 'c_cal1', title: 'Faktura ZUS', roleId: 'r4', q: 1, scheduledDate: today, fromCalendarDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 },
+    { id: 't_goal_1', remId: 'c_goal_1', isGoalSubtask: true, title: 'Podzadanie celu', roleId: 'r3', q: 2, scheduledDate: today, fromCalendarDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 },
+    { id: `t_saw_s_daily_${today}`, sawId: 's_daily', sawDate: today, title: 'Biblia', roleId: 'r2', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 },
+    { id: `t_shop_${today}`, isShoppingTask: true, shopDate: today, title: '🛒 Zakupy spożywcze', roleId: 'r1', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 }
+  ];
+
+  // Kopia po stronie telefonu — telefon ma dodatkowo stare zaległe przypomnienie z przed 2 dni oraz nowe zadanie dodane offline
+  const phoneState = JSON.parse(JSON.stringify(base));
+  phoneState.tasks = phoneState.tasks.filter(t => t.id !== `t_saw_s_daily_${today}`);
+  phoneState.tasks.push(
+    { id: `t_saw_s_daily_${twoDaysAgo}`, sawId: 's_daily', sawDate: twoDaysAgo, title: 'Biblia', roleId: 'r2', q: 2, scheduledDate: twoDaysAgo, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 90 },
+    { id: 't_phone_offline', title: 'Nowe zadanie z telefonu offline', roleId: 'r1', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: Date.now() }
+  );
+
+  // Na komputerze odklikujemy wszystkie 5 zadań
+  ctx.Store.state = JSON.parse(JSON.stringify(base));
+  ctx.Store.rebaseline();
+  ['t_reg_1', `t_cal_c_cal1_${today}`, 't_goal_1', `t_saw_s_daily_${today}`, `t_shop_${today}`].forEach(id => {
+    ctx.App.doneTask(id, true);
+  });
+  const computerCloudState = JSON.parse(JSON.stringify(ctx.Store.state));
+  assert.strictEqual(computerCloudState.tasks.length, 0, 'Komputer powinien mieć 0 aktywnych zadań');
+
+  // Symulacja otwarcia telefonu kolejnego dnia: przeliczenie delayDays NIE może podbić updatedAt
+  ctx.Store.state = JSON.parse(JSON.stringify(phoneState));
+  ctx.Store.rebaseline();
+  ctx.Store.state.tasks.forEach(t => { t.delayDays = 2; });
+  ctx.Store.persist(false, false, false);
+  const phoneAfterDelayCalc = JSON.parse(JSON.stringify(ctx.Store.state));
+
+  // Scalanie w obie strony: telefon z chmurą oraz chmura z telefonem
+  const mergedPhoneFirst = ctx.Store.merge(phoneAfterDelayCalc, computerCloudState);
+  const mergedCloudFirst = ctx.Store.merge(computerCloudState, phoneAfterDelayCalc);
+
+  [mergedPhoneFirst, mergedCloudFirst].forEach((m, idx) => {
+    const ids = [...m.tasks.map(t => t.id)];
+    assert.deepStrictEqual(ids, ['t_phone_offline'], `Wariant ${idx}: odklikane zadania nie mogą wrócić (zostały: ${ids.join(', ')})`);
+  });
+});
+
+// 16. Przywracanie przypomnienia z Kalendarza z Archiwum działa poprawnie po scaleniu
+test('Przywrócenie odklikanego przypomnienia kalendarzowego z Archiwum przeżywa Store.merge', () => {
+  const ctx = createSandbox();
+  const today = ctx.App.today();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.saw = [];
+  st.reminders = [{ id: 'c_res1', date: today, title: 'Telefon do urzędu', note: '', roleId: 'r4', q: 1, activatedTaskId: `t_cal_c_res1_${today}`, done: false, createdAt: 100 }];
+  st.tasks = [{ id: `t_cal_c_res1_${today}`, remId: 'c_res1', title: 'Telefon do urzędu', note: '', roleId: 'r4', q: 1, scheduledDate: today, fromCalendarDate: today, year: parseInt(today.slice(0, 4), 10), createdAt: 100 }];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  ctx.App.doneTask(`t_cal_c_res1_${today}`, true);
+  const cloudAfterDone = JSON.parse(JSON.stringify(ctx.Store.state));
+  assert.strictEqual(cloudAfterDone.reminders[0].done, true);
+
+  const archId = ctx.Store.state.archive[0].id;
+  ctx.App.restoreFromArchive(archId);
+  const merged = ctx.Store.merge(ctx.Store.state, cloudAfterDone);
+  assert.strictEqual(merged.reminders[0].done, false, 'Przywrócone przypomnienie powinno mieć done=false');
+  assert.ok(merged.tasks.some(t => t.remId === 'c_res1'), 'Przywrócone przypomnienie powinno pozostać aktywne po merge');
+});
+
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
 if (failed > 0) {
   process.exit(1);

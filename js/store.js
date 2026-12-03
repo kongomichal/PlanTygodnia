@@ -380,20 +380,27 @@ const Store = {
 
   COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'dishes', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
   baseline: {},
+  baselineStamps: {},
 
   _fp(item) {
     const c = typeof item === 'object' ? { ...item } : { val: item };
     delete c.updatedAt;
+    delete c.delayDays; // Pole wyliczane automatycznie z dzisiejszej daty — nie może podbijać updatedAt starych zadań
     return JSON.stringify(c);
   },
 
   rebaseline() {
     const s = this.state;
     this.baseline = {};
+    this.baselineStamps = {};
     this.COLLECTIONS.forEach(col => {
       this.baseline[col] = {};
+      this.baselineStamps[col] = {};
       (s[col] || []).forEach(it => {
-        if (it && it.id) this.baseline[col][it.id] = this._fp(it);
+        if (it && it.id) {
+          this.baseline[col][it.id] = this._fp(it);
+          this.baselineStamps[col][it.id] = this._stampOf(it);
+        }
       });
     });
   },
@@ -405,23 +412,30 @@ const Store = {
     this.COLLECTIONS.forEach(col => {
       const list = s[col] || [];
       const base = this.baseline[col] || {};
+      const baseSt = this.baselineStamps?.[col] || {};
       const seen = {};
       list.forEach(it => {
         if (!it || !it.id) return;
         seen[it.id] = true;
         const fp = this._fp(it);
         if (base[it.id] !== fp) {
-          it.updatedAt = now;
+          it.updatedAt = Math.max(now, (baseSt[it.id] || 0) + 1);
           base[it.id] = fp;
         }
+        baseSt[it.id] = this._stampOf(it);
       });
       Object.keys(base).forEach(id => {
         if (!seen[id]) {
-          s.deleted[col + ':' + id] = now;
+          // Zawsze nadaj znacznik usunięcia wyższy niż ostatni updatedAt elementu (odporność na różnicę zegarów telefon/komputer)
+          const delTs = Math.max(now, (baseSt[id] || 0) + 1, (s.deleted[col + ':' + id] || 0));
+          s.deleted[col + ':' + id] = delTs;
           delete base[id];
+          delete baseSt[id];
         }
       });
       this.baseline[col] = base;
+      if (!this.baselineStamps) this.baselineStamps = {};
+      this.baselineStamps[col] = baseSt;
     });
   },
 
@@ -489,9 +503,11 @@ const Store = {
         }
       }
 
-      // Dla przypomnień kalendarza: jeśli na którymkolwiek urządzeniu zostało odhaczone jako wykonane, pozostaje wykonane
+      // Dla przypomnień kalendarza: wygrywa nowszy stan (odklikane na komputerze -> done:true; przywrócone z archiwum -> done:false)
       if (col === 'reminders') {
-        win.done = Boolean(cur.done || it.done);
+        if (sb > sa) win.done = Boolean(it.done);
+        else if (sa > sb) win.done = Boolean(cur.done);
+        else win.done = Boolean(cur.done || it.done);
         win.activatedTaskId = win.activatedTaskId || cur.activatedTaskId || it.activatedTaskId || null;
       }
 
@@ -501,8 +517,8 @@ const Store = {
     return [...map.values()].filter(it => {
       const ts = tombs[col + ':' + it.id];
       if (!ts) return true;
-      // Dla deterministycznych zadań cyklicznych / kalendarzowych każdy ślad usunięcia (lub odkliknięcia) blokuje ich ponowne pojawienie się
-      if (col === 'tasks' && (String(it.id).startsWith('t_saw_') || String(it.id).startsWith('t_cal_'))) {
+      // Zadanie odklikane lub usunięte na dowolnym urządzeniu NIGDY nie może wskoczyć z powrotem pod tym samym ID
+      if (col === 'tasks') {
         return false;
       }
       return !(ts >= this._stampOf(it));
@@ -557,16 +573,29 @@ const Store = {
     });
 
     const remMap = new Map((out.reminders || []).map(r => [r.id, r]));
+    const archivedTaskIds = new Set((out.archive || []).map(ar => ar && ar.sourceTaskId).filter(Boolean));
+
     out.tasks = (out.tasks || []).filter(t => {
+      if (!t || typeof t !== 'object') return false;
+      if (!t.restoredFromArchive && archivedTaskIds.has(t.id)) {
+        return false;
+      }
       if (t.sawId) {
         const sItem = sawMap.get(t.sawId);
         if (!sItem) return false;
         const dStr = t.sawDate || t.scheduledDate;
-        if (!t.restoredFromArchive && dStr && ((sItem.doneDays || []).includes(dStr) || (sItem.dismissedDays || []).includes(dStr))) {
-          return false;
+        if (!t.restoredFromArchive && dStr) {
+          const doneList = sItem.doneDays || [];
+          const dismList = sItem.dismissedDays || [];
+          // Jeśli ten dzień (lub jakikolwiek późniejszy dzień tego samego nawyku) został już odklikany na drugim urządzeniu — usuń stare zaległe przypomnienie
+          if (doneList.includes(dStr) || dismList.includes(dStr) || doneList.some(doneD => doneD >= dStr)) {
+            if (!Array.isArray(sItem.spawnedDates)) sItem.spawnedDates = [];
+            if (!sItem.spawnedDates.includes(dStr)) sItem.spawnedDates.push(dStr);
+            return false;
+          }
         }
       }
-      if (String(t.id).startsWith('t_cal_')) {
+      if (!t.restoredFromArchive && (t.remId || String(t.id).startsWith('t_cal_'))) {
         const remId = t.remId || String(t.id).slice(6).replace(/_\d{4}-\d{2}-\d{2}$/, '');
         const rItem = remMap.get(remId);
         if (!rItem || rItem.done) return false;
@@ -682,7 +711,9 @@ const Store = {
     out.tasks = (out.tasks || []).filter(t => {
       if (t && t.isShoppingTask && !t.restoredFromArchive) {
         const sd = t.shopDate || t.scheduledDate;
-        if (sd && (out.mealsConfig.doneShopDates.includes(sd) || out.mealsConfig.dismissedShopDates.includes(sd))) {
+        const doneShops = out.mealsConfig.doneShopDates || [];
+        const dismShops = out.mealsConfig.dismissedShopDates || [];
+        if (sd && (doneShops.includes(sd) || dismShops.includes(sd) || doneShops.some(doneD => doneD >= sd))) {
           return false;
         }
       }
@@ -727,9 +758,12 @@ const Store = {
       delete this.state._isSeedOnly;
       this.editGeneration = (this.editGeneration || 0) + 1;
       this.markUnsynced(true);
+      this.stamp();
+      this.state.updatedAt = Date.now();
+    } else if (this.state) {
+      // Zapis techniczny (np. synchronizacja z chmury lub przeliczenie delayDays) — nie podbijaj updatedAt starych elementów!
+      this.rebaseline();
     }
-    this.stamp();
-    this.state.updatedAt = Date.now();
     try { localStorage.setItem(this.KEY, JSON.stringify(this.state)); } catch (e) {}
     if (emit) this.emit();
     const sync = (typeof Sync !== 'undefined' ? Sync : window.Sync);

@@ -781,10 +781,18 @@ const App = {
     const t = (Store.state.tasks || []).find(x => x.id === id);
     const label = t ? `„${t.title}”` : 'to zadanie';
     if (!confirm(`Czy na pewno chcesz usunąć ${label}?`)) return;
-    // 1. Usuń zadanie z aktywnej listy (znika z Filaru i z Matrycy Eisenhowera)
+    if (!Store.state.deleted) Store.state.deleted = {};
+    const nowTs = Date.now();
+    Store.state.deleted['tasks:' + id] = Math.max(nowTs, ((t && (t.updatedAt || t.createdAt)) || 0) + 1);
+    // 1. Usuń zadanie z aktywnej listy (znika z Matrycy Eisenhowera)
     Store.state.tasks = (Store.state.tasks || []).filter(x => x.id !== id);
     // 2. Jeśli zadanie pochodziło z Kalendarza, usuń je również z Kalendarza
-    Store.state.reminders = (Store.state.reminders || []).filter(r => r.activatedTaskId !== id && (!t || t.remId !== r.id) && ('t_cal_' + r.id) !== id);
+    (Store.state.reminders || []).forEach(r => {
+      if (r.activatedTaskId === id || (t && t.remId === r.id) || ('t_cal_' + r.id) === id || ('t_cal_' + r.id + '_' + r.date) === id) {
+        Store.state.deleted['reminders:' + r.id] = Math.max(nowTs, (r.updatedAt || r.createdAt || 0) + 1);
+      }
+    });
+    Store.state.reminders = (Store.state.reminders || []).filter(r => r.activatedTaskId !== id && (!t || t.remId !== r.id) && ('t_cal_' + r.id) !== id && ('t_cal_' + r.id + '_' + r.date) !== id);
     // 3. Jeśli zadanie pochodziło z Ostrzenia Piły, oznacz ten dzień jako odrzucony, aby nie pojawiło się ponownie z drugiego urządzenia
     if (t && t.sawId) {
       const sawItem = (Store.state.saw || []).find(s => s.id === t.sawId);
@@ -859,10 +867,21 @@ const App = {
     }
 
     const [t] = Store.state.tasks.splice(idx, 1);
+    const doneTs = Math.max(Date.now(), (t.updatedAt || t.createdAt || 0) + 1);
+    if (!Store.state.deleted) Store.state.deleted = {};
+    Store.state.deleted['tasks:' + t.id] = doneTs;
 
-    // Oznacz powiązane przypomnienie w kalendarzu jako wykonane
-    const rem = (Store.state.reminders || []).find(r => r.activatedTaskId === id || (t.remId && r.id === t.remId) || ('t_cal_' + r.id) === id);
-    if (rem) rem.done = true;
+    // Oznacz powiązane przypomnienie w kalendarzu jako wykonane (z wyraźnym podbiciem updatedAt dla synchronizacji)
+    const rem = (Store.state.reminders || []).find(r =>
+      r.activatedTaskId === id ||
+      (t.remId && r.id === t.remId) ||
+      ('t_cal_' + r.id) === id ||
+      ('t_cal_' + r.id + '_' + r.date) === id
+    );
+    if (rem) {
+      rem.done = true;
+      rem.updatedAt = Math.max(doneTs, (rem.updatedAt || rem.createdAt || 0) + 1);
+    }
 
     // Jeśli zadanie pochodziło z Ostrzenia Piły, oznacz termin zadania ORAZ dzisiejszy dzień jako wykonane,
     // aby po odklikaniu opóźnionej czynności nie wyskoczyła od razu kolejna na ten sam dzień (dopiero od kolejnego terminu / jutra)
@@ -911,6 +930,7 @@ const App = {
     const stamp = `${today} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
     Store.state.archive.unshift({
       id: 'ar_' + Date.now(),
+      sourceTaskId: t.id,
       title: archiveTitle,
       origTitle: t.title,
       note: t.note || '',
@@ -2505,12 +2525,26 @@ const App = {
   doneGoalSubtaskReminder(remId) {
     const rem = (Store.state.reminders || []).find(r => r.id === remId);
     if (!rem) return;
+    const doneTs = Math.max(Date.now(), (rem.updatedAt || rem.createdAt || 0) + 1);
     rem.done = true;
+    rem.updatedAt = doneTs;
+    if (!Store.state.deleted) Store.state.deleted = {};
+    let removedTaskId = null;
+    (Store.state.tasks || []).forEach(t => {
+      if (t.id === rem.activatedTaskId || t.remId === remId) {
+        removedTaskId = t.id;
+        Store.state.deleted['tasks:' + t.id] = Math.max(doneTs, (t.updatedAt || t.createdAt || 0) + 1);
+      }
+    });
+    if (removedTaskId) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => t.id !== removedTaskId && t.remId !== remId);
+    }
     const today = this.today();
     const now = new Date();
     const stamp = `${today} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     Store.state.archive.unshift({
       id: 'ar_' + Date.now(),
+      sourceTaskId: removedTaskId,
       title: rem.title,
       origTitle: rem.title,
       note: rem.note || '',
@@ -3003,10 +3037,12 @@ const App = {
     if (item.remId) {
       restoredTask.remId = item.remId;
       restoredTask.fromCalendarDate = item.fromCalendarDate || item.scheduledDate || today;
+      restoredTask.restoredFromArchive = true;
       const rem = (Store.state.reminders || []).find(r => r.id === item.remId);
       if (rem) {
         rem.done = false;
         rem.activatedTaskId = newTaskId;
+        rem.updatedAt = Math.max(Date.now(), (rem.updatedAt || rem.createdAt || 0) + 1);
       }
     }
 
@@ -4641,6 +4677,9 @@ const App = {
     }
     mc.doneShopDates = (mc.doneShopDates || []).filter(d => d !== targetDate);
     mc.dismissedShopDates = (mc.dismissedShopDates || []).filter(d => d !== targetDate);
+    if (Store.state.deleted) {
+      delete Store.state.deleted[`tasks:t_shop_${targetDate}`];
+    }
     if (!Array.isArray(mc.spawnedShopDates)) mc.spawnedShopDates = [];
     if (!mc.spawnedShopDates.includes(targetDate)) mc.spawnedShopDates.push(targetDate);
 

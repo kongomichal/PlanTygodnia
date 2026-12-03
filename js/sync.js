@@ -188,18 +188,45 @@ const Sync = {
     }
   },
 
-  /* ---- Nasłuchiwanie bazy Firestore w czasie rzeczywistym (wzór Muraven + ochrona przed nadpisaniem) ---- */
+  /* ---- Nasłuchiwanie bazy Firestore w czasie rzeczywistym (wzór Muraven + ochrona przed nadpisaniem ze starego cache'u) ---- */
+  _cacheFallbackTimer: null,
+  _pullRetryTimer: null,
+  _lastWakeSyncAt: 0,
+
   listenToUserDoc() {
     if (!this.db) return;
     this.detachUserDoc();
 
     this.setStatus('syncing');
     const docRef = this.db.collection('users').doc(this.PRIMARY_DOC_ID);
-    let isFirstSnap = true;
+    let isFirstServerSnap = true;
+    clearTimeout(this._cacheFallbackTimer);
 
-    this.unsubscribeSnapshot = docRef.onSnapshot(docSnap => {
-      const first = isFirstSnap;
-      isFirstSnap = false;
+    // Jeśli urządzenie jest całkowicie offline przez >4s, odblokuj pracę na pamięci lokalnej
+    this._cacheFallbackTimer = setTimeout(() => {
+      if (!this.initialSyncComplete) {
+        this.initialSyncComplete = true;
+        if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
+      }
+    }, 4000);
+
+    this.unsubscribeSnapshot = docRef.onSnapshot({ includeMetadataChanges: true }, docSnap => {
+      const fromCache = Boolean(docSnap.metadata && docSnap.metadata.fromCache);
+      const hasPendingWrites = Boolean(docSnap.metadata && docSnap.metadata.hasPendingWrites);
+
+      // Ignoruj lokalne echo trwającego zapisu z tego samego urządzenia
+      if (hasPendingWrites && this.pushing) return;
+
+      // Na starcie (szczególnie na telefonie) poczekaj na odpowiedź z SERWERA,
+      // aby stary lokalny cache IndexedDB nie przywrócił odklikanych na komputerze zadań!
+      if (fromCache && isFirstServerSnap) {
+        return;
+      }
+
+      clearTimeout(this._cacheFallbackTimer);
+      const first = isFirstServerSnap;
+      isFirstServerSnap = false;
+
       if (docSnap.exists) {
         const cloudData = docSnap.data();
         if (cloudData && Array.isArray(cloudData.tasks)) {
@@ -214,6 +241,7 @@ const Sync = {
         this.pushToCloud();
       }
     }, err => {
+      clearTimeout(this._cacheFallbackTimer);
       console.error('Błąd Firestore onSnapshot:', err);
       this.initialSyncComplete = true;
       this.setStatus('error');
@@ -223,12 +251,12 @@ const Sync = {
   /**
    * Wymusza pobranie najnowszego stanu prosto z serwera Firestore (np. po odblokowaniu telefonu).
    */
-  async pullFromCloud() {
+  async pullFromCloud(retryCount = 0) {
     if (!this.db || !this.user) return;
     const store = (typeof Store !== 'undefined' ? Store : window.Store);
     if (!store) return;
 
-    // Jeśli urządzenie ma niewysłane zmiany lokalne, najpierw wyślij je w transakcji (transakcja pobierze i scali chmurę)
+    // Jeśli urządzenie ma niewysłane zmiany lokalne, wyślij je bezpiecznie (pushToCloud najpierw pobierze stan z serwera i scali!)
     if (store.hasUnsyncedChanges() && !store.state?._isSeedOnly) {
       this.pushToCloud();
       return;
@@ -237,21 +265,26 @@ const Sync = {
     this.setStatus('syncing');
     const docRef = this.db.collection('users').doc(this.PRIMARY_DOC_ID);
     try {
-      let docSnap;
-      try {
-        docSnap = await docRef.get({ source: 'server' });
-      } catch (e) {
-        docSnap = await docRef.get();
-      }
+      const docSnap = await docRef.get({ source: 'server' });
       if (docSnap && docSnap.exists) {
         const cloudData = docSnap.data();
         if (cloudData && Array.isArray(cloudData.tasks)) {
           this.applyRemote(cloudData, true);
         }
+      } else {
+        this.setStatus('synced');
       }
     } catch (err) {
-      console.warn('Błąd pullFromCloud:', err);
-      this.setStatus('error');
+      // Po wybudzeniu telefonu sieć LTE/Wi-Fi budzi się przez chwilę — ponów odpytanie serwera zamiast wczytywać stary cache!
+      if (retryCount < 2) {
+        clearTimeout(this._pullRetryTimer);
+        this._pullRetryTimer = setTimeout(() => {
+          this.pullFromCloud(retryCount + 1);
+        }, retryCount === 0 ? 1200 : 2800);
+      } else {
+        console.warn('Błąd pullFromCloud:', err);
+        this.setStatus('error');
+      }
     }
   },
 
@@ -315,6 +348,8 @@ const Sync = {
   },
 
   detachUserDoc() {
+    clearTimeout(this._cacheFallbackTimer);
+    clearTimeout(this._pullRetryTimer);
     if (this.unsubscribeSnapshot) {
       this.unsubscribeSnapshot();
       this.unsubscribeSnapshot = null;
@@ -322,11 +357,11 @@ const Sync = {
     this.setStatus('idle');
   },
 
-  /* ---- Zapis do chmury: błyskawiczne scalenie + bezpośredni zapis docRef.set (bez blokujących transakcji IndexedDB) ---- */
+  /* ---- Zapis do chmury: zawsze pobierz najświeższy stan z serwera jeśli brak, scal i zapisz ---- */
   dirty: false,
   pushing: false,
   pushAgain: false,
-  pushToCloud() {
+  async pushToCloud() {
     this.dirty = true;
     const store = (typeof Store !== 'undefined' ? Store : window.Store);
     if (!store || !store.state) return;
@@ -339,37 +374,65 @@ const Sync = {
     this.pushing = true;
     this.setStatus('saving');
     const txGen = store.editGeneration;
-
     const docRef = this.db.collection('users').doc(this.PRIMARY_DOC_ID);
-    const local = JSON.parse(JSON.stringify(store.state));
-    let merged;
-    if (this.lastCloudData && Array.isArray(this.lastCloudData.tasks)) {
-      if (local._isSeedOnly && !this.lastCloudData._isSeedOnly) {
-        merged = store.normalizeState(JSON.parse(JSON.stringify(this.lastCloudData)));
-      } else {
-        merged = store.merge(local, this.lastCloudData);
-      }
-    } else {
-      merged = local;
-    }
-    delete merged._isSeedOnly;
-    const payload = JSON.parse(JSON.stringify(merged));
 
-    // Zabezpieczenie czasowe (timeout 6s), aby przycisk zapisu nigdy nie zawiesił się na "Zapisuję..."
+    // Zabezpieczenie czasowe (timeout 8s), aby przycisk zapisu nigdy nie zawiesił się na "Zapisuję..."
     let finished = false;
     const safetyTimer = setTimeout(() => {
       if (finished) return;
       finished = true;
       this.pushing = false;
       this.setStatus('error');
-    }, 6000);
+      if (this.pushAgain) {
+        this.pushAgain = false;
+        setTimeout(() => this.pushToCloud(), 1500);
+      }
+    }, 8000);
 
-    docRef.set(payload).then(() => {
+    try {
+      // KLUCZOWE: jeśli telefon/komputer nie ma jeszcze pobranego stanu z serwera w tej sesji,
+      // najpierw pobierz aktualny dokument z serwera — NIGDY nie nadpisuj chmury na ślepo!
+      if (!this.initialSyncComplete || !this.lastCloudData) {
+        const freshSnap = await docRef.get({ source: 'server' });
+        if (finished) return;
+        if (freshSnap && freshSnap.exists) {
+          const freshCloud = freshSnap.data();
+          if (freshCloud && Array.isArray(freshCloud.tasks)) {
+            this.lastCloudData = JSON.parse(JSON.stringify(freshCloud));
+          }
+        }
+        this.initialSyncComplete = true;
+      }
+
+      const local = JSON.parse(JSON.stringify(store.state));
+      let merged;
+      if (this.lastCloudData && Array.isArray(this.lastCloudData.tasks)) {
+        if (local._isSeedOnly && !this.lastCloudData._isSeedOnly) {
+          merged = store.normalizeState(JSON.parse(JSON.stringify(this.lastCloudData)));
+        } else {
+          merged = store.merge(local, this.lastCloudData);
+        }
+      } else {
+        merged = local;
+      }
+      delete merged._isSeedOnly;
+      const payload = JSON.parse(JSON.stringify(merged));
+
+      // Zaktualizuj również lokalny stan wynikiem scalenia, aby odklikane na drugim urządzeniu zadania zniknęły od razu!
+      if (store.sig(merged) !== store.sig(store.state) && store.editGeneration === txGen) {
+        this.isRemoteChange = true;
+        store.state = merged;
+        store.rebaseline();
+        store.persist(true, false, false);
+        this.isRemoteChange = false;
+        if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
+      }
+
+      await docRef.set(payload);
       if (finished) return;
       finished = true;
       clearTimeout(safetyTimer);
       this.pushing = false;
-      this.initialSyncComplete = true;
       this.lastCloudData = JSON.parse(JSON.stringify(payload));
 
       if (store.editGeneration === txGen && !this.pushAgain) {
@@ -380,22 +443,40 @@ const Sync = {
         this.pushAgain = false;
         this.pushToCloud();
       }
-    }).catch(err => {
+    } catch (err) {
       if (finished) return;
       finished = true;
       clearTimeout(safetyTimer);
       this.pushing = false;
+      const needRetry = this.pushAgain;
       this.pushAgain = false;
       console.error('Błąd zapisu do Firestore:', err);
       this.setStatus('error');
-    });
+      if (needRetry) {
+        setTimeout(() => this.pushToCloud(), 2000);
+      }
+    }
   },
 
-  /** Ponawia wysyłkę po powrocie sieci / do aplikacji. */
+  /** Ponawia wysyłkę i odświeżanie po powrocie sieci / odblokowaniu telefonu. */
   startRetryLoop() {
     if (this._retryStarted) return;
     this._retryStarted = true;
     const store = () => (typeof Store !== 'undefined' ? Store : window.Store);
+
+    const syncOnWake = () => {
+      if (!this.user) return;
+      const now = Date.now();
+      if (now - (this._lastWakeSyncAt || 0) < 1500) return;
+      this._lastWakeSyncAt = now;
+      if (!this.unsubscribeSnapshot) this.listenToUserDoc();
+      const s = store();
+      if (s && s.hasUnsyncedChanges()) {
+        this.pushToCloud();
+      } else {
+        this.pullFromCloud();
+      }
+    };
 
     const retry = () => {
       const s = store();
@@ -405,9 +486,15 @@ const Sync = {
     };
 
     window.addEventListener('online', () => {
-      const s = store();
-      if (s && s.hasUnsyncedChanges()) this.pushToCloud();
-      else this.pullFromCloud();
+      syncOnWake();
+    });
+
+    window.addEventListener('focus', () => {
+      syncOnWake();
+    });
+
+    window.addEventListener('pageshow', () => {
+      syncOnWake();
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -419,13 +506,8 @@ const Sync = {
         if (this.user && s && s.hasUnsyncedChanges() && !this.pushing) {
           this.pushToCloud();
         }
-      } else if (document.visibilityState === 'visible' && this.user) {
-        if (!this.unsubscribeSnapshot) this.listenToUserDoc();
-        if (s && s.hasUnsyncedChanges()) {
-          this.pushToCloud();
-        } else {
-          this.pullFromCloud();
-        }
+      } else if (document.visibilityState === 'visible') {
+        syncOnWake();
       }
     });
 
