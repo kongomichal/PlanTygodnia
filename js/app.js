@@ -3567,7 +3567,7 @@ const App = {
      ============================================================================ */
   getActiveReadingBook() {
     const books = Store.state.books || [];
-    return books.find(b => b && b.status !== 'finished' && b.currentPage < b.totalPages) || null;
+    return books.find(b => b && !b.isPastBook && b.status !== 'finished' && b.currentPage < b.totalPages) || null;
   },
 
   getBookForTask(t) {
@@ -3794,6 +3794,11 @@ const App = {
     const today = this.today();
     const existing = bookId ? (Store.state.books || []).find(b => b && b.id === bookId) : null;
 
+    if (existing && existing.isPastBook) {
+      this.openPastBookModal(existing.id);
+      return;
+    }
+
     root.innerHTML = `
       <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
         <div class="modal" style="max-width:480px;">
@@ -3904,6 +3909,95 @@ const App = {
     this.renderAll();
   },
 
+  openPastBookModal(bookId = null) {
+    const root = document.getElementById('modalRoot');
+    if (!root) return;
+    const curYear = new Date().getFullYear() || 2026;
+    const existing = bookId ? (Store.state.books || []).find(b => b && b.id === bookId) : null;
+
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
+        <div class="modal" style="max-width:440px;">
+          <div class="modal-header">
+            <h3 style="font-size:1.05rem; font-weight:800;">${existing ? '✏️ Edytuj przeczytaną książkę' : '📚 Dodaj książkę z dawnych lat'}</h3>
+            <button type="button" class="btn" onclick="App.closeModal()">✕</button>
+          </div>
+          <form onsubmit="event.preventDefault(); App.savePastBook(${existing ? `'${existing.id}'` : 'null'}, this.title.value, this.readYear.value);" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📖 Tytuł książki:</label>
+              <input type="text" name="title" class="input-clean" style="font-weight:700;" value="${this.esc(existing ? existing.title : '')}" placeholder="np. Atomowe Nawyki, Bogaty ojciec..." required autofocus>
+            </div>
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📅 Rok przeczytania:</label>
+              <input type="number" name="readYear" min="1950" max="2100" class="input-clean" style="font-weight:800;" value="${existing ? existing.readYear : (curYear - 1)}" required>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
+              <button type="submit" class="btn btn-primary">✓ Zapisz książkę</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  addOrUpdatePastBook(bookId, titleVal, yearVal) {
+    if (!Array.isArray(Store.state.books)) Store.state.books = [];
+    const title = String(titleVal || '').trim();
+    if (!title) return null;
+    const yr = parseInt(yearVal, 10);
+    const readYear = (!isNaN(yr) && yr >= 1950 && yr <= 2100) ? yr : (new Date().getFullYear() || 2026);
+    const now = Date.now();
+
+    let target = bookId ? Store.state.books.find(b => b && b.id === bookId) : null;
+    if (target) {
+      target.title = title;
+      target.isPastBook = true;
+      target.readYear = readYear;
+      target.status = 'finished';
+      target.totalPages = 0;
+      target.currentPage = 0;
+      target.startedAt = '';
+      target.finishedAt = '';
+      target.updatedAt = now;
+    } else {
+      target = {
+        id: 'bk_past_' + now,
+        title,
+        isPastBook: true,
+        readYear,
+        totalPages: 0,
+        currentPage: 0,
+        startedAt: '',
+        finishedAt: '',
+        status: 'finished',
+        createdAt: now,
+        updatedAt: now
+      };
+      Store.state.books.unshift(target);
+    }
+    return target;
+  },
+
+  savePastBook(bookId, titleVal, yearVal) {
+    const saved = this.addOrUpdatePastBook(bookId, titleVal, yearVal);
+    if (!saved) return;
+    this.save();
+    this.closeModal();
+    this.renderBooks();
+  },
+
+  quickAddPastBook(form) {
+    if (!form) return;
+    const title = form.title ? form.title.value.trim() : '';
+    const year = form.readYear ? form.readYear.value : '';
+    if (!title) return;
+    this.addOrUpdatePastBook(null, title, year);
+    form.title.value = '';
+    this.save();
+    this.renderBooks();
+  },
+
   deleteBook(bookId) {
     const bk = (Store.state.books || []).find(b => b && b.id === bookId);
     const label = bk ? `„${bk.title}”` : 'tę książkę';
@@ -3938,11 +4032,11 @@ const App = {
     const isOnMatrix = (Store.state.tasks || []).some(t => t && t.isBookTask);
 
     const sortedBooks = [...books].sort((a, b) => {
-      const aFin = a.status === 'finished' ? 1 : 0;
-      const bFin = b.status === 'finished' ? 1 : 0;
+      const aFin = (a.isPastBook || a.status === 'finished') ? 1 : 0;
+      const bFin = (b.isPastBook || b.status === 'finished') ? 1 : 0;
       if (aFin !== bFin) return aFin - bFin;
-      const dA = a.finishedAt || a.startedAt || '';
-      const dB = b.finishedAt || b.startedAt || '';
+      const dA = a.isPastBook ? `${a.readYear || 0}-00-00` : (a.finishedAt || a.startedAt || '');
+      const dB = b.isPastBook ? `${b.readYear || 0}-00-00` : (b.finishedAt || b.startedAt || '');
       if (dA !== dB) return dB.localeCompare(dA);
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
@@ -4028,20 +4122,47 @@ const App = {
         </div>
       </div>
 
-      <!-- 2. HISTORIA PRZECZYTANYCH I CZYTANYCH KSIĄŻEK (JEDNA PO DRUGIEJ + ŁĄCZNA LICZBA DNI) -->
+      <!-- 2. HISTORIA PRZECZYTANYCH I CZYTANYCH KSIĄŻEK (JEDNA PO DRUGIEJ + ŁĄCZNA LICZBA DNI + KSIĄŻKI Z DAWNYCH LAT) -->
       <div class="section-box">
         <div class="section-head">
           <div>
             <h2>📖 Historia książek (${books.length})</h2>
             <p style="font-size:0.8rem; color:var(--text-muted);">
-              Przeczytane w całości: <strong>${finishedCount}</strong> · Lista wszystkich książek wraz z okresem czytania i łączną liczbą dni od dodania do ostatniej strony.
+              Przeczytane w całości: <strong>${finishedCount}</strong> · Lista wszystkich książek wraz z okresem czytania, liczbą dni lub rokiem przeczytania.
             </p>
           </div>
         </div>
 
+        <!-- Szybkie dodawanie dawniej przeczytanych książek (tylko tytuł + rok) -->
+        <form onsubmit="event.preventDefault(); App.quickAddPastBook(this);" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 12px; margin-bottom:14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md);">
+          <span style="font-size:0.74rem; font-weight:800; color:var(--text-muted); white-space:nowrap;">🏛️ Z dawnych lat:</span>
+          <input type="text" name="title" class="input-clean" style="flex:1; min-width:190px; font-weight:600;" placeholder="+ Tytuł wcześniej przeczytanej książki..." required>
+          <input type="number" name="readYear" min="1950" max="2100" class="input-clean" style="width:92px; font-weight:800; text-align:center;" value="${(new Date().getFullYear() || 2026) - 1}" title="Rok przeczytania" required>
+          <button type="submit" class="btn btn-primary" style="padding:7px 14px; font-size:0.78rem; white-space:nowrap;">+ Dodaj</button>
+        </form>
+
         ${sortedBooks.length ? `
           <div class="books-history-list">
             ${sortedBooks.map(bk => {
+              if (bk.isPastBook) {
+                return `
+                  <div class="book-history-row is-finished">
+                    <div style="display:flex; flex-direction:column; gap:3px; min-width:0; flex:1;">
+                      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <strong style="font-size:0.9rem;">✅ ${this.esc(bk.title)}</strong>
+                        <span class="book-days-pill">📅 ${this.esc(bk.readYear)}</span>
+                      </div>
+                      <div style="font-size:0.74rem; color:var(--text-muted);">
+                        Przeczytana wcześniej (rok ${this.esc(bk.readYear)})
+                      </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                      <button type="button" class="btn" style="padding:4px 9px; font-size:0.73rem;" onclick="App.openPastBookModal('${bk.id}')">✏️ Edytuj</button>
+                      <button type="button" class="btn" style="padding:4px 8px; font-size:0.73rem;" onclick="App.deleteBook('${bk.id}')" title="Usuń książkę">✕</button>
+                    </div>
+                  </div>
+                `;
+              }
               const st = this.getBookProgress(bk, today);
               const daysWord = st.totalDays === 1 ? 'dzień' : 'dni';
               const dateRange = st.isFinished

@@ -279,8 +279,16 @@ test('Osobny moduł Książki (📚): wpisanie aktualnej strony liczy postęp i 
 
   // Widok zakładki Książki renderuje historię z liczbą dni
   ctx.App.renderBooks();
-  const booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
+  let booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
   assert.ok(booksHtml.includes('Najpierw Rzeczy Najważniejsze') && booksHtml.includes('10 dni'));
+
+  // Dodanie książki z dawnych lat (tylko tytuł + rok) poza systemem stron i dni
+  const pastBk = ctx.App.addOrUpdatePastBook(null, 'Atomowe Nawyki', 2022);
+  assert.ok(pastBk && pastBk.isPastBook === true && pastBk.readYear === 2022 && pastBk.status === 'finished');
+  assert.strictEqual(ctx.App.getActiveReadingBook(), null, 'Książka z dawnych lat nie może trafiać jako aktualnie czytana');
+  ctx.App.renderBooks();
+  booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
+  assert.ok(booksHtml.includes('Atomowe Nawyki') && booksHtml.includes('2022'));
 });
 
 // 7. Podzadania celów i przełożenie daty

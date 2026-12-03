@@ -277,6 +277,23 @@ const Store = {
     // Normalizacja osobnego modułu Książki (📚)
     if (!Array.isArray(s.books)) s.books = [];
     s.books = s.books.filter(b => b && typeof b === 'object' && b.id && String(b.title || '').trim()).map(b => {
+      if (b.isPastBook) {
+        const yr = parseInt(b.readYear, 10);
+        const safeYear = (!isNaN(yr) && yr >= 1950 && yr <= 2100) ? yr : (new Date().getFullYear() || 2026);
+        return {
+          id: String(b.id),
+          title: String(b.title).trim(),
+          isPastBook: true,
+          readYear: safeYear,
+          totalPages: 0,
+          currentPage: 0,
+          startedAt: '',
+          finishedAt: '',
+          status: 'finished',
+          createdAt: Number(b.createdAt) || 1,
+          ...(b.updatedAt ? { updatedAt: Number(b.updatedAt) } : {})
+        };
+      }
       const totalPages = Math.max(1, parseInt(b.totalPages, 10) || 1);
       const currentPage = Math.min(totalPages, Math.max(0, parseInt(b.currentPage, 10) || 0));
       const startedAt = /^\d{4}-\d{2}-\d{2}$/.test(String(b.startedAt || '')) ? String(b.startedAt) : todayStr;
