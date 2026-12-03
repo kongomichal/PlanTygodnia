@@ -94,6 +94,7 @@ function createSandbox() {
           id.startsWith('goalSubtasksList_') ||
           id === 'rollingWeekGrid' ||
           id === 'mealsModuleRoot' ||
+          id === 'booksModuleRoot' ||
           id === 'matrixGrid' ||
           id === 'horizonBtn5' ||
           id === 'horizonBtn7' ||
@@ -150,18 +151,31 @@ test('Spójność APP_VERSION i wszystkich ?v= w index.html (oraz brak zmian Fir
   assert.ok(html.includes('firebasejs/10.8.0/firebase-app-compat.js'), 'Zmieniono lub usunięto Firebase SDK 10.8.0');
 });
 
-// 3. Normalizacja stanu i naprawa danych
-test('Store.normalizeState naprawia uszkodzone emoji ról i podpina moduł Książki', () => {
+// 3. Normalizacja stanu, naprawa emoji i migracja starej książki z Ostrzenia Piły do modułu Książki
+test('Store.normalizeState naprawia uszkodzone emoji ról i migruje starą książkę z Ostrzenia Piły do modułu Książki', () => {
   const ctx = createSandbox();
   const s = ctx.Seed.build();
   s.roles[0].emoji = '\uFFFD\uFFFD';
-  s.saw = [{ id: 's_custom', title: 'Książka', roleId: 'r2', q: 2, activeDays: [0, 2, 4, 6], doneDays: [], spawnedDates: [], dismissedDays: [] }];
+  s.saw = [{
+    id: 's_book',
+    title: '📚 Książka',
+    roleId: 'r2',
+    q: 2,
+    isBookTracker: true,
+    book: { bookId: 'bk_old', bookTitle: 'Najpierw Rzeczy Najważniejsze', totalPages: 100, planStartDate: '2026-11-30', baseReadPages: 0, dailyLog: { '2026-11-30': 14 } },
+    activeDays: [0, 2, 4, 6],
+    doneDays: [],
+    spawnedDates: [],
+    dismissedDays: []
+  }];
   ctx.Store.normalizeState(s);
   assert.strictEqual(s.roles[0].emoji, '🫀');
-  const bookItem = s.saw.find(x => x.id === 's_custom');
-  assert.ok(bookItem, 'Brak pozycji s_custom po normalizacji');
-  assert.strictEqual(bookItem.isBookTracker, true);
-  assert.ok(bookItem.book && typeof bookItem.book === 'object');
+  assert.strictEqual(s.saw.some(x => x.id === 's_book'), false, 'Stara rutyna książki nie została usunięta z Ostrzenia Piły');
+  const migrated = s.books.find(b => b.title === 'Najpierw Rzeczy Najważniejsze');
+  assert.ok(migrated, 'Brak zmigrowanej książki w Store.state.books');
+  assert.strictEqual(migrated.currentPage, 14);
+  assert.strictEqual(migrated.totalPages, 100);
+  assert.strictEqual(migrated.startedAt, '2026-11-30');
 });
 
 // 4. Scalanie (Store.merge) i stabilność sygnatury (Store.sig)
@@ -228,61 +242,45 @@ test('Ostrzenie Piły nie dubluje zaległych nawyków i nie generuje kolejnego t
   assert.ok(ctx.Store.state.saw[0].doneDays.includes(today));
 });
 
-// 6. System Czytania Książki — dokładne wyliczenia i edycja wpisów
-test('System Czytania Książki: 70 str./7 dni (+15 -> 9 str.) oraz 100 str./7 dni (+5 -> 95/6 dni) + usuwanie wpisu', () => {
+// 6. Nowy osobny moduł Książki: wpisywanie aktualnej strony, liczenie dni i kompaktowa karta
+test('Osobny moduł Książki (📚): wpisanie aktualnej strony liczy postęp i pozostałe, ostatnia strona kończy książkę i liczy dni', () => {
   const ctx = createSandbox();
   const st = ctx.Seed.build();
   delete st._isSeedOnly;
   ctx.Store.state = st;
   ctx.Store.rebaseline();
 
-  // Przypadek A: 70 stron w 7 dni -> 15 stron w 1. dniu -> 55 stron na 6 dni (5x9 + 1x10)
-  st.saw[0].book = {
-    bookId: 'bk_70',
-    bookTitle: 'Książka 70',
-    totalPages: 70,
-    targetDays: 7,
-    planStartDate: '2026-12-01',
-    baseReadPages: 0,
-    dailyLog: {},
-    dailyLogStamps: {}
-  };
-  let stats = ctx.App.getBookStats(st.saw[0], '2026-12-01');
-  assert.strictEqual(stats.todayQuota, 10);
-
-  ctx.App.setBookPagesForDate(st.saw[0].id, '2026-12-01', 15, false);
-  stats = ctx.App.getBookStats(st.saw[0], '2026-12-01');
-  assert.strictEqual(stats.remainingNow, 55);
-  assert.strictEqual(stats.daysAfterToday, 6);
-  assert.strictEqual(stats.nextDayQuota, 9);
-  assert.ok(stats.scheduleAfterTodayLabel.includes('5 dni × 9 str.') && stats.scheduleAfterTodayLabel.includes('1 dzień × 10 str.'));
-
-  const day2 = ctx.App.getBookStats(st.saw[0], '2026-12-02');
-  assert.strictEqual(day2.todayQuota, 9);
-
-  // Przypadek B: 100 stron w 7 dni -> 5 stron w 1. dniu -> 95 stron na 6 dni (5x16 + 1x15)
-  st.saw[0].activeDays = [0, 2, 4, 6]; // cel 7 dni ma nadal liczyć dokładnie 6 pozostałych dni
-  st.saw[0].book = {
-    bookId: 'bk_100',
-    bookTitle: 'Najpierw Rzeczy Najważniejsze',
+  const bk = ctx.App.addOrUpdateBook(null, {
+    title: 'Najpierw Rzeczy Najważniejsze',
     totalPages: 100,
-    targetDays: 7,
-    planStartDate: '2026-12-01',
-    baseReadPages: 0,
-    dailyLog: {},
-    dailyLogStamps: {}
-  };
-  ctx.App.setBookPagesForDate(st.saw[0].id, '2026-12-01', 5, false);
-  stats = ctx.App.getBookStats(st.saw[0], '2026-12-01');
-  assert.strictEqual(stats.remainingNow, 95);
-  assert.strictEqual(stats.daysAfterToday, 6);
-  assert.strictEqual(stats.nextDayQuota, 16);
+    currentPage: 0,
+    startedAt: '2026-12-01'
+  });
+  assert.ok(bk && bk.id);
 
-  // Edycja wpisu 5 -> 15 oraz usunięcie wpisu
-  ctx.App.setBookPagesForDate(st.saw[0].id, '2026-12-01', 15, false);
-  assert.strictEqual(ctx.App.getBookStats(st.saw[0], '2026-12-01').remainingNow, 85);
-  ctx.App.deleteBookLogEntry(st.saw[0].id, '2026-12-01');
-  assert.strictEqual(ctx.App.getBookStats(st.saw[0], '2026-12-01').remainingNow, 100);
+  // Użytkownik wpisuje, że jest na stronie 37 -> przeczytano 37, zostało 63
+  let pr = ctx.App.updateBookCurrentPage(bk.id, 37, null, '2026-12-03');
+  assert.strictEqual(pr.currentPage, 37);
+  assert.strictEqual(pr.remaining, 63);
+  assert.strictEqual(pr.isFinished, false);
+  assert.strictEqual(pr.totalDays, 3); // 01, 02, 03 = 3 dni
+
+  // Kompaktowa karta NIE zawiera już "Dzisiaj do przeczytania" ani "Wpisy:"
+  const cardHtml = ctx.App.renderBookCardWidget(bk, 't_book_1');
+  assert.ok(cardHtml.includes('37/100') && cardHtml.includes('zostało 63 str.'));
+  assert.ok(!cardHtml.includes('Dzisiaj do przeczytania'), 'Usunięty napis Dzisiaj do przeczytania wciąż istnieje');
+  assert.ok(!cardHtml.includes('Wpisy:'), 'Usunięty napis Wpisy: wciąż istnieje');
+
+  // Użytkownik wpisuje ostatnią stronę (100) dnia 2026-12-10 -> książka zakończona, łącznie 10 dni (01..10)
+  pr = ctx.App.updateBookCurrentPage(bk.id, 100, null, '2026-12-10');
+  assert.strictEqual(pr.isFinished, true);
+  assert.strictEqual(pr.finishedAt, '2026-12-10');
+  assert.strictEqual(pr.totalDays, 10);
+
+  // Widok zakładki Książki renderuje historię z liczbą dni
+  ctx.App.renderBooks();
+  const booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
+  assert.ok(booksHtml.includes('Najpierw Rzeczy Najważniejsze') && booksHtml.includes('10 dni'));
 });
 
 // 7. Podzadania celów i przełożenie daty
@@ -340,36 +338,37 @@ test('Wyszukiwarka dopasowuje frazy bez polskich znaków (ksiazka -> Książka, 
   assert.strictEqual(ctx.App.matchesQuery('Biblia', 'faktury'), false);
 });
 
-// 10. Przywracanie zadania Książki z Archiwum zachowuje panel książki i przeżywa merge
-test('Przywrócenie zadania Książki z Archiwum zachowuje sawId, mini-panel i przeżywa Store.merge', () => {
+// 10. Przywracanie zadania Książki z Archiwum zachowuje isBookTask i przeżywa merge
+test('Przywrócenie zadania Książki z Archiwum zachowuje isBookTask, kompaktowy panel i przeżywa Store.merge', () => {
   const ctx = createSandbox();
   const st = ctx.Seed.build();
   delete st._isSeedOnly;
   const today = ctx.App.today();
-  st.saw[0].book = { bookId: 'bk_1', bookTitle: 'Test', totalPages: 100, targetDays: 7, planStartDate: today, baseReadPages: 0, dailyLog: { [today]: 10 }, dailyLogStamps: { [today]: Date.now() } };
-  st.tasks = [{ id: 't_saw_s_book_' + today, title: '📚 Książka', roleId: 'r2', q: 2, scheduledDate: today, sawId: 's_book', sawDate: today, year: parseInt(today.slice(0, 4), 10), createdAt: 1 }];
+  st.books = [{ id: 'bk_1', title: 'Test', totalPages: 100, currentPage: 10, startedAt: today, finishedAt: '', status: 'reading', createdAt: 1 }];
+  st.tasks = [{ id: 't_book_' + today, title: '📚 Książka: „Test”', roleId: 'r2', q: 2, scheduledDate: today, isBookTask: true, bookId: 'bk_1', bookDate: today, year: parseInt(today.slice(0, 4), 10), createdAt: 1 }];
   ctx.Store.state = st;
   ctx.Store.rebaseline();
 
-  ctx.App.doneTask('t_saw_s_book_' + today, true);
+  ctx.App.doneTask('t_book_' + today);
   const archId = ctx.Store.state.archive[0].id;
   const remoteSnapshot = JSON.parse(JSON.stringify(ctx.Store.state));
 
   ctx.App.restoreFromArchive(archId);
-  const restored = ctx.Store.state.tasks.find(t => t.sawId === 's_book');
-  assert.ok(restored, 'Przywrócone zadanie straciło sawId');
+  const restored = ctx.Store.state.tasks.find(t => t.isBookTask && t.bookId === 'bk_1');
+  assert.ok(restored, 'Przywrócone zadanie straciło isBookTask');
 
   const merged = ctx.Store.merge(ctx.Store.state, remoteSnapshot);
-  assert.ok(merged.tasks.some(t => t.sawId === 's_book'), 'Store.merge usunął przywrócone zadanie Książki');
+  assert.ok(merged.tasks.some(t => t.isBookTask && t.bookId === 'bk_1'), 'Store.merge usunął przywrócone zadanie Książki');
 });
 
-// 11. Nowy układ v17.0: boczny pasek narzędzi (same ikonki), brak 4 filarów, obecność Matrycy, Planu Dni, Kalendarza i Posiłków
-test('Układ v17.0: pasek boczny #tools-right-sidebar (same ikonki), brak widoku 4 filarów i aktywne sekcje narzędzi', () => {
+// 11. Układ v18.0: boczny pasek narzędzi (w tym Posiłki 🥕 i Książki 📚), brak 4 filarów i brak Konfiguruj Książkę w Ostrzeniu Piły
+test('Układ v18.0: pasek boczny #tools-right-sidebar (w tym books 📚), brak 4 filarów i brak książki w Ostrzeniu Piły', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('id="tools-right-sidebar"'), 'Brak paska bocznego #tools-right-sidebar');
   assert.ok(!html.includes('id="view_plan"'), 'Widok 4 filarów (#view_plan) nie został usunięty');
   assert.ok(!html.includes('id="rolesGrid"'), 'Siatka 4 filarów (#rolesGrid) nie została usunięta');
-  ['matrix', 'calendar', 'meals', 'saw', 'goals', 'mind', 'archive'].forEach(tab => {
+  assert.ok(!html.includes('Konfiguruj Książkę'), 'Stary przycisk Konfiguruj Książkę nie został usunięty z Ostrzenia Piły');
+  ['matrix', 'calendar', 'meals', 'books', 'saw', 'goals', 'mind', 'archive'].forEach(tab => {
     assert.ok(html.includes(`data-tab="${tab}"`), `Brak ikonki narzędzia data-tab="${tab}" w pasku bocznym`);
     assert.ok(html.includes(`id="view_${tab}"`), `Brak sekcji widoku #view_${tab}`);
   });

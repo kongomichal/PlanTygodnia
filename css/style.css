@@ -2045,3 +2045,83 @@ button { cursor: pointer; }
   cursor: not-allowed;
   filter: grayscale(0.25);
 }
+
+/* Kompaktowy, niski panel książki na karcie zadania (Matryca) */
+.book-compact-box {
+  margin-top: 4px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.book-compact-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.book-compact-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.book-compact-input {
+  width: 66px !important;
+  padding: 2px 7px !important;
+  font-size: 0.78rem !important;
+  font-weight: 800;
+  text-align: center;
+}
+
+.books-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.book-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.book-history-row.is-reading {
+  border-left: 4px solid var(--accent);
+  background: var(--surface);
+}
+
+.book-history-row.is-finished {
+  border-left: 4px solid var(--emerald);
+}
+
+.book-days-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-light);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.book-history-row.is-finished .book-days-pill {
+  background: var(--emerald-light);
+  color: var(--emerald);
+  border-color: var(--emerald-border);
+}

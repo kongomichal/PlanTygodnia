@@ -116,31 +116,62 @@ const Store = {
       s.restoredDefaultSawV135 = true;
     }
 
-    // Automatyczne podpięcie / dodanie spersonalizowanego systemu czytania Książki w Ostrzeniu Piły (domyślnie Umysł & Studia)
-    let bookTrackerItem = s.saw.find(x => x && x.isBookTracker);
-    if (!bookTrackerItem) {
-      bookTrackerItem = s.saw.find(x => x && /(książk|ksiazk|czytanie książ|lektura)/i.test(String(x.title || '').trim()));
-      if (bookTrackerItem) {
-        bookTrackerItem.isBookTracker = true;
-      } else if (!s.addedDefaultBookTrackerV158 && !(s.deleted && s.deleted['saw:s_book'])) {
-        bookTrackerItem = {
-          id: 's_book',
-          title: '📚 Książka',
-          roleId: 'r2',
-          q: 2,
-          isBookTracker: true,
-          activeDays: [0, 1, 2, 3, 4, 5, 6],
-          doneDays: [],
-          dismissedDays: [],
-          startDate: todayStr,
-          spawnedDates: [],
-          createdAt: 1,
-          updatedAt: 1
-        };
-        s.saw.unshift(bookTrackerItem);
-      }
-      s.addedDefaultBookTrackerV158 = true;
+    // Jednorazowa migracja starej rutyny Książki z Ostrzenia Piły do osobnego modułu Książki (v18.0)
+    if (!Array.isArray(s.books)) s.books = [];
+    const legacyBookSaws = s.saw.filter(x => x && (x.isBookTracker || x.id === 's_book'));
+    if (legacyBookSaws.length > 0) {
+      const legacyIds = new Set(legacyBookSaws.map(x => x.id));
+      const nowTs = Date.now();
+      legacyBookSaws.forEach(oldSaw => {
+        const bk = (oldSaw.book && typeof oldSaw.book === 'object') ? oldSaw.book : null;
+        if (bk && (String(bk.bookTitle || '').trim() || Number(bk.totalPages) > 0)) {
+          const logSum = Object.values(bk.dailyLog || {}).reduce((acc, v) => acc + Math.max(0, parseInt(v, 10) || 0), 0);
+          const totalP = Math.max(1, parseInt(bk.totalPages, 10) || 0);
+          const curP = Math.min(totalP, Math.max(0, (parseInt(bk.baseReadPages, 10) || 0) + logSum));
+          const titleClean = String(bk.bookTitle || oldSaw.title || 'Książka').replace(/^📚\s*/u, '').trim() || 'Książka';
+          const started = /^\d{4}-\d{2}-\d{2}$/.test(String(bk.planStartDate || ''))
+            ? String(bk.planStartDate)
+            : (/^\d{4}-\d{2}-\d{2}$/.test(String(oldSaw.startDate || '')) ? String(oldSaw.startDate) : todayStr);
+          const isFinished = totalP > 0 && curP >= totalP;
+          const migratedId = String(bk.bookId && bk.bookId !== 'bk_default' ? bk.bookId : ('bk_mig_' + oldSaw.id));
+          if (!s.books.some(b => b && (b.id === migratedId || b.title === titleClean))) {
+            s.books.unshift({
+              id: migratedId,
+              title: titleClean,
+              totalPages: totalP,
+              currentPage: curP,
+              startedAt: started,
+              finishedAt: isFinished ? todayStr : '',
+              status: isFinished ? 'finished' : 'reading',
+              createdAt: Number(oldSaw.createdAt) || 1,
+              updatedAt: Number(bk.updatedAt) || 1
+            });
+          }
+        }
+        if (!s.booksConfig || typeof s.booksConfig !== 'object') {
+          s.booksConfig = {
+            enabled: true,
+            activeDays: Array.isArray(oldSaw.activeDays) ? [...oldSaw.activeDays] : [0, 1, 2, 3, 4, 5, 6],
+            q: Number(oldSaw.q) || 2,
+            roleId: oldSaw.roleId || 'r2',
+            doneBookDates: Array.isArray(oldSaw.doneDays) ? [...oldSaw.doneDays] : [],
+            dismissedBookDates: Array.isArray(oldSaw.dismissedDays) ? [...oldSaw.dismissedDays] : [],
+            spawnedBookDates: []
+          };
+        }
+        s.deleted['saw:' + oldSaw.id] = Math.max(nowTs, (oldSaw.updatedAt || oldSaw.createdAt || 0) + 1);
+      });
+      s.saw = s.saw.filter(x => x && !legacyIds.has(x.id));
+      s.tasks = s.tasks.filter(t => {
+        if (t && t.sawId && legacyIds.has(t.sawId)) {
+          s.deleted['tasks:' + t.id] = Math.max(nowTs, (t.updatedAt || t.createdAt || 0) + 1);
+          return false;
+        }
+        return true;
+      });
     }
+    delete s.addedDefaultBookTrackerV158;
+    delete s.fixedInitialBookStartV159;
 
     s.saw.forEach(item => {
       if (!item || typeof item !== 'object') return;
@@ -150,40 +181,8 @@ const Store = {
       if (!Array.isArray(item.spawnedDates)) item.spawnedDates = [];
       if (!Array.isArray(item.doneDays)) item.doneDays = [];
       if (!Array.isArray(item.dismissedDays)) item.dismissedDays = [];
-      if (item.isBookTracker) {
-        const bk = (item.book && typeof item.book === 'object') ? item.book : {};
-        const cleanLog = {};
-        if (bk.dailyLog && typeof bk.dailyLog === 'object') {
-          Object.keys(bk.dailyLog).forEach(dk => {
-            const rawV = bk.dailyLog[dk];
-            if (/^\d{4}-\d{2}-\d{2}$/.test(dk) && rawV !== null && rawV !== undefined && rawV !== '') {
-              const v = Math.max(0, parseInt(rawV, 10));
-              if (!isNaN(v)) cleanLog[dk] = v;
-            }
-          });
-        }
-        const cleanStamps = {};
-        if (bk.dailyLogStamps && typeof bk.dailyLogStamps === 'object') {
-          Object.keys(bk.dailyLogStamps).forEach(dk => {
-            if (/^\d{4}-\d{2}-\d{2}$/.test(dk)) cleanStamps[dk] = Number(bk.dailyLogStamps[dk]) || 0;
-          });
-        }
-        const rawPlanStart = /^\d{4}-\d{2}-\d{2}$/.test(String(bk.planStartDate || '')) ? String(bk.planStartDate) : todayStr;
-        const hasAnyProgress = (Math.max(0, parseInt(bk.baseReadPages, 10) || 0) > 0) || (Object.keys(cleanLog).length > 0);
-        const effectivePlanStart = (!hasAnyProgress && rawPlanStart < todayStr) ? todayStr : rawPlanStart;
-        item.book = {
-          bookId: String(bk.bookId || 'bk_default'),
-          bookTitle: String(bk.bookTitle || ''),
-          totalPages: Math.max(0, parseInt(bk.totalPages, 10) || 0),
-          targetDays: Math.max(1, parseInt(bk.targetDays, 10) || 7),
-          planStartDate: effectivePlanStart,
-          baseReadPages: Math.max(0, parseInt(bk.baseReadPages, 10) || 0),
-          dailyLog: cleanLog,
-          dailyLogStamps: cleanStamps,
-          updatedAt: Number(bk.updatedAt) || 1
-        };
-        delete s.fixedInitialBookStartV159;
-      }
+      delete item.isBookTracker;
+      delete item.book;
       if (!item.roleId || !s.roles.some(r => r.id === item.roleId)) {
         const d = String(item.dim || '').toLowerCase();
         if (d.includes('umysł') || d.includes('studia') || d.includes('duch') || /dziennik|planowanie/i.test(item.title)) item.roleId = 'r2';
@@ -205,25 +204,6 @@ const Store = {
         else item.activeDays = [0, 1, 2, 3, 4, 5, 6];
       }
     });
-    // Automatyczna naprawa zadań Książki przywróconych z Archiwum (aby zawsze zachowywały pełny mini-panel stron)
-    if (bookTrackerItem) {
-      s.tasks.forEach(t => {
-        if (!t || t.sawId) return;
-        const rawTitle = String(t.title || '').trim();
-        const isRestoredBookTask = /\(\+\d+\s*str\.\s*·\s*\d+\/\d+\s*str\.\)\s*$/i.test(rawTitle) ||
-          (bookTrackerItem.book && bookTrackerItem.book.bookTitle && rawTitle.startsWith(bookTrackerItem.title + ':'));
-        if (isRestoredBookTask) {
-          t.sawId = bookTrackerItem.id;
-          t.sawDate = t.scheduledDate || todayStr;
-          t.title = bookTrackerItem.title;
-          t.restoredFromArchive = true;
-          t.restoredDoneDay = todayStr;
-          if (Array.isArray(bookTrackerItem.doneDays)) {
-            bookTrackerItem.doneDays = bookTrackerItem.doneDays.filter(d => d !== t.sawDate && d !== todayStr);
-          }
-        }
-      });
-    }
 
     if (!Array.isArray(s.rules)) s.rules = def.rules;
     if (!Array.isArray(s.affirmations)) s.affirmations = def.affirmations;
@@ -292,6 +272,43 @@ const Store = {
       dismissedShopDates: Array.isArray(mc.dismissedShopDates) ? [...new Set(mc.dismissedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       spawnedShopDates: Array.isArray(mc.spawnedShopDates) ? [...new Set(mc.spawnedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       checkedItems: cleanChecked
+    };
+
+    // Normalizacja osobnego modułu Książki (📚)
+    if (!Array.isArray(s.books)) s.books = [];
+    s.books = s.books.filter(b => b && typeof b === 'object' && b.id && String(b.title || '').trim()).map(b => {
+      const totalPages = Math.max(1, parseInt(b.totalPages, 10) || 1);
+      const currentPage = Math.min(totalPages, Math.max(0, parseInt(b.currentPage, 10) || 0));
+      const startedAt = /^\d{4}-\d{2}-\d{2}$/.test(String(b.startedAt || '')) ? String(b.startedAt) : todayStr;
+      const isFinished = b.status === 'finished' || currentPage >= totalPages;
+      const finishedAt = isFinished
+        ? (/^\d{4}-\d{2}-\d{2}$/.test(String(b.finishedAt || '')) ? String(b.finishedAt) : todayStr)
+        : '';
+      return {
+        id: String(b.id),
+        title: String(b.title).trim(),
+        totalPages,
+        currentPage: isFinished ? totalPages : currentPage,
+        startedAt,
+        finishedAt,
+        status: isFinished ? 'finished' : 'reading',
+        createdAt: Number(b.createdAt) || 1,
+        ...(b.updatedAt ? { updatedAt: Number(b.updatedAt) } : {})
+      };
+    });
+
+    const bc = (s.booksConfig && typeof s.booksConfig === 'object') ? s.booksConfig : {};
+    const rawBookDays = Array.isArray(bc.activeDays)
+      ? [...new Set(bc.activeDays.map(n => parseInt(n, 10)).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b)
+      : [0, 1, 2, 3, 4, 5, 6];
+    s.booksConfig = {
+      enabled: bc.enabled !== false,
+      activeDays: rawBookDays,
+      q: Math.min(4, Math.max(1, parseInt(bc.q, 10) || 2)),
+      roleId: (bc.roleId && s.roles.some(r => r.id === bc.roleId)) ? bc.roleId : 'r2',
+      doneBookDates: Array.isArray(bc.doneBookDates) ? [...new Set(bc.doneBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      dismissedBookDates: Array.isArray(bc.dismissedBookDates) ? [...new Set(bc.dismissedBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      spawnedBookDates: Array.isArray(bc.spawnedBookDates) ? [...new Set(bc.spawnedBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : []
     };
 
     // Lata działają wyłącznie na zasadzie zapisanego tekstu w miesiącach danego roku
@@ -379,7 +396,7 @@ const Store = {
     return [...years].sort((a, b) => a - b);
   },
 
-  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'dishes', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
+  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'dishes', 'books', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
   baseline: {},
   baselineStamps: {},
 
@@ -457,51 +474,11 @@ const Store = {
       const sb = this._stampOf(it);
       const win = { ...((sb > sa || (sb === sa && JSON.stringify(it) > JSON.stringify(cur))) ? it : cur) };
 
-      // Dla Ostrzenia Piły zawsze łączymy (unia) wykonane dni, wygenerowane daty oraz odrzucone dni + postęp książki
+      // Dla Ostrzenia Piły zawsze łączymy (unia) wykonane dni, wygenerowane daty oraz odrzucone dni
       if (col === 'saw') {
         win.doneDays = [...new Set([...(cur.doneDays || []), ...(it.doneDays || [])])];
         win.spawnedDates = [...new Set([...(cur.spawnedDates || []), ...(it.spawnedDates || [])])];
         win.dismissedDays = [...new Set([...(cur.dismissedDays || []), ...(it.dismissedDays || [])])];
-        if (cur.isBookTracker || it.isBookTracker) {
-          win.isBookTracker = true;
-          const ba = cur.book || {};
-          const bb = it.book || {};
-          const tba = Number(ba.updatedAt) || 0;
-          const tbb = Number(bb.updatedAt) || 0;
-          if ((ba.bookId || 'bk_default') !== (bb.bookId || 'bk_default')) {
-            win.book = JSON.parse(JSON.stringify(tbb >= tba ? bb : ba));
-          } else {
-            const newer = tbb >= tba ? bb : ba;
-            const mergedLog = {};
-            const mergedStamps = {};
-            const saMap = ba.dailyLogStamps || {};
-            const sbMap = bb.dailyLogStamps || {};
-            const allDays = new Set([...Object.keys(ba.dailyLog || {}), ...Object.keys(bb.dailyLog || {}), ...Object.keys(saMap), ...Object.keys(sbMap)]);
-            allDays.forEach(dk => {
-              const dsa = Number(saMap[dk]) || 0;
-              const dsb = Number(sbMap[dk]) || 0;
-              const hasA = Boolean(ba.dailyLog && Object.prototype.hasOwnProperty.call(ba.dailyLog, dk));
-              const hasB = Boolean(bb.dailyLog && Object.prototype.hasOwnProperty.call(bb.dailyLog, dk));
-              if (dsb > dsa) {
-                if (hasB) mergedLog[dk] = Math.max(0, parseInt(bb.dailyLog[dk], 10) || 0);
-              } else if (dsa > dsb) {
-                if (hasA) mergedLog[dk] = Math.max(0, parseInt(ba.dailyLog[dk], 10) || 0);
-              } else if (hasA || hasB) {
-                mergedLog[dk] = Math.max(
-                  hasA ? (parseInt(ba.dailyLog[dk], 10) || 0) : 0,
-                  hasB ? (parseInt(bb.dailyLog[dk], 10) || 0) : 0
-                );
-              }
-              if (Math.max(dsa, dsb) > 0) mergedStamps[dk] = Math.max(dsa, dsb);
-            });
-            win.book = {
-              ...newer,
-              dailyLog: mergedLog,
-              dailyLogStamps: mergedStamps,
-              updatedAt: Math.max(tba, tbb)
-            };
-          }
-        }
       }
 
       // Dla przypomnień kalendarza: wygrywa nowszy stan (odklikane na komputerze -> done:true; przywrócone z archiwum -> done:false)
@@ -719,6 +696,38 @@ const Store = {
         const doneShops = out.mealsConfig.doneShopDates || [];
         const dismShops = out.mealsConfig.dismissedShopDates || [];
         if (sd && (doneShops.includes(sd) || dismShops.includes(sd) || doneShops.some(doneD => doneD >= sd))) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    // Scalanie konfiguracji modułu Książki (📚)
+    const bca = ca.booksConfig || {};
+    const bcb = cb.booksConfig || {};
+    const tbca = fa['booksConfig'] || 0;
+    const tbcb = fb['booksConfig'] || 0;
+    const winBc = tbcb > tbca ? bcb : bca;
+    out.booksConfig = {
+      ...winBc,
+      doneBookDates: [...new Set([...(bca.doneBookDates || []), ...(bcb.doneBookDates || [])])],
+      dismissedBookDates: [...new Set([...(bca.dismissedBookDates || []), ...(bcb.dismissedBookDates || [])])],
+      spawnedBookDates: [...new Set([...(bca.spawnedBookDates || []), ...(bcb.spawnedBookDates || [])])]
+    };
+
+    // Zadanie książkowe przywrócone z archiwum vs już odhaczone na drugim urządzeniu
+    (out.tasks || []).forEach(t => {
+      if (t && t.isBookTask && t.restoredFromArchive && t.bookDate) {
+        out.booksConfig.doneBookDates = out.booksConfig.doneBookDates.filter(d => d !== t.bookDate && d !== t.restoredDoneDay);
+        out.booksConfig.dismissedBookDates = out.booksConfig.dismissedBookDates.filter(d => d !== t.bookDate && d !== t.restoredDoneDay);
+      }
+    });
+    out.tasks = (out.tasks || []).filter(t => {
+      if (t && t.isBookTask && !t.restoredFromArchive) {
+        const bd = t.bookDate || t.scheduledDate;
+        const doneBooks = out.booksConfig.doneBookDates || [];
+        const dismBooks = out.booksConfig.dismissedBookDates || [];
+        if (bd && (doneBooks.includes(bd) || dismBooks.includes(bd) || doneBooks.some(doneD => doneD >= bd))) {
           return false;
         }
       }

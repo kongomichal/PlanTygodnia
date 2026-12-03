@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=17.3">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=17.3">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=17.3">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=17.3">
-  <link rel="manifest" href="manifest.webmanifest?v=17.3">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=18.0">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=18.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=18.0">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=18.0">
+  <link rel="manifest" href="manifest.webmanifest?v=18.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=17.3">
+  <link rel="stylesheet" href="css/style.css?v=18.0">
 
   <script>
     (function () {
-      const APP_VERSION = '17.3';
+      const APP_VERSION = '18.0';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=17.3" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=18.0" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -337,6 +337,7 @@
       <button type="button" class="tools-circle-btn tab-btn active" data-tab="matrix" onclick="App.switchTab('matrix')" data-tip="Ekran główny: Matryca & Plan 5 dni" aria-label="Matryca Eisenhowera">🧭</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="calendar" onclick="App.switchTab('calendar')" data-tip="Kalendarz miesięczny" aria-label="Kalendarz miesięczny">📅</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="meals" onclick="App.switchTab('meals')" data-tip="Posiłki & Lista zakupów" aria-label="Posiłki i zakupy">🥕</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="books" onclick="App.switchTab('books')" data-tip="Książki & Historia czytania" aria-label="Książki">📚</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="saw" onclick="App.switchTab('saw')" data-tip="Ostrzenie Piły (nawyki i cykle)" aria-label="Ostrzenie Piły">🪚</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="goals" onclick="App.switchTab('goals')" data-tip="Cele i podzadania" aria-label="Cele">🎯</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="mind" onclick="App.switchTab('mind')" data-tip="Myśli, cytaty i afirmacje" aria-label="Myśli i afirmacje">💭</button>
@@ -460,6 +461,14 @@
         <div id="mealsModuleRoot"></div>
       </section>
 
+      <!-- ==================== NARZĘDZIE: KSIĄŻKI & HISTORIA CZYTANIA (📚) ==================== -->
+      <section id="view_books" class="tab-section" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
+        </div>
+        <div id="booksModuleRoot"></div>
+      </section>
+
       <!-- ==================== NARZĘDZIE: OSTRZENIE PIŁY ==================== -->
       <section id="view_saw" class="tab-section" style="display:none;">
         <div style="margin-bottom:12px;">
@@ -473,7 +482,6 @@
                 automatycznie wyświetlają się na głównej liście wybranej Roli</p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="btn" onclick="App.openPrimaryBookModal()">📚 Konfiguruj Książkę</button>
               <button class="btn btn-primary" onclick="App.openAddSawModal()">+ Dodaj nawyk / cykl</button>
             </div>
           </div>
@@ -671,14 +679,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=17.3"></script>
+  <script src="js/firebase-config.js?v=18.0"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=17.3"></script>
-  <script src="js/seed.js?v=17.3"></script>
-  <script src="js/sync.js?v=17.3"></script>
-  <script src="js/store.js?v=17.3"></script>
-  <script src="js/app.js?v=17.3"></script>
+  <script src="js/utils.js?v=18.0"></script>
+  <script src="js/seed.js?v=18.0"></script>
+  <script src="js/sync.js?v=18.0"></script>
+  <script src="js/store.js?v=18.0"></script>
+  <script src="js/app.js?v=18.0"></script>
 
   <script>
     window.handleAuthAction = async function (type) {

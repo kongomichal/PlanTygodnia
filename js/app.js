@@ -254,7 +254,7 @@ const App = {
   startEditTask(taskId, ev) {
     if (ev && this._isInteractiveTarget(ev)) return;
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask) return; // Przypomnienia z Ostrzenia Piły i Zakupów edytuje się w ich narzędziach
+    if (!t || t.sawId || t.isShoppingTask || t.isBookTask) return; // Przypomnienia z Ostrzenia Piły, Zakupów i Książek edytuje się w ich narzędziach
     if (ev) ev.preventDefault();
     this.editingNoteTaskId = null;
     this.editingTaskId = taskId;
@@ -278,7 +278,7 @@ const App = {
 
   saveEditTask(taskId, form) {
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask) {
+    if (!t || t.sawId || t.isShoppingTask || t.isBookTask) {
       this.editingTaskId = null;
       this.renderAll();
       return;
@@ -529,6 +529,10 @@ const App = {
               <span>🥕 <strong>Posiłki & Lista zakupów</strong></span>
               <span>→</span>
             </button>
+            <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('books');">
+              <span>📚 <strong>Książki & Historia czytania</strong></span>
+              <span>→</span>
+            </button>
             <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('calendar');">
               <span>📅 <strong>Pełny Kalendarz miesięczny</strong></span>
               <span>→</span>
@@ -567,6 +571,7 @@ const App = {
     if (drawer && drawer.classList.contains('open')) drawer.classList.remove('open');
     if (target === 'calendar') this.renderCalendar();
     else if (target === 'meals') this.renderMeals();
+    else if (target === 'books') this.renderBooks();
     else if (target === 'matrix') {
       this.renderMatrix();
       this.renderRollingWeek();
@@ -612,16 +617,16 @@ const App = {
   },
 
   renderTaskCardHtml(t, today, showRolePill = false) {
-    const isAutoTask = Boolean(t.sawId || t.isShoppingTask);
+    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isBookTask);
     if (!isAutoTask && this.editingTaskId === t.id) {
       return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
     }
-    const sawObj = t.sawId ? (Store.state.saw || []).find(s => s.id === t.sawId) : null;
-    const isBookTask = Boolean(sawObj && sawObj.isBookTracker);
+    const isBookTask = Boolean(t.isBookTask);
+    const activeBookObj = isBookTask ? this.getBookForTask(t) : null;
     const isShoppingTask = Boolean(t.isShoppingTask);
-    const bookTitleSuffix = (isBookTask && sawObj.book && sawObj.book.bookTitle)
-      ? `: „${sawObj.book.bookTitle}”`
-      : '';
+    const displayTitle = isBookTask
+      ? (activeBookObj ? `📚 Książka: „${activeBookObj.title}”` : '📚 Czytanie książki')
+      : t.title;
     const r = showRolePill ? Store.state.roles.find(x => x.id === t.roleId) : null;
     const rawDiff = D.diff(today, t.scheduledDate || today);
     const delay = Math.max(0, rawDiff);
@@ -631,6 +636,7 @@ const App = {
 
     const desktopBadgesHtml = [
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;">🎯 Cel</span>` : '',
+      isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 Zakupy ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
@@ -640,6 +646,7 @@ const App = {
 
     const mobileBadgesHtml = [
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;" title="Podzadanie celu">🎯</span>` : '',
+      isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
@@ -657,7 +664,7 @@ const App = {
 
     const accentBorderStyle = t.sawId
       ? 'border-left: 3px solid var(--emerald);'
-      : (isShoppingTask ? 'border-left: 3px solid var(--amber);' : '');
+      : (isShoppingTask ? 'border-left: 3px solid var(--amber);' : (isBookTask ? 'border-left: 3px solid var(--accent);' : ''));
 
     return `
       <div class="task-row task-row-macos ${(isBookTask || isShoppingTask) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
@@ -680,10 +687,10 @@ const App = {
           <button type="button" class="check-circle desktop-task-only" style="margin-top:2px;" onclick="App.doneTask('${t.id}')" title="Odhacz jako wykonane">✓</button>
           <div class="task-main-col">
             <div class="task-title-line">
-              <span class="task-title-main ${!isAutoTask ? 'task-editable-title' : ''}" ${dblTitle}>${this.esc(t.title + bookTitleSuffix)}</span>
+              <span class="task-title-main ${!isAutoTask ? 'task-editable-title' : ''}" ${dblTitle}>${this.esc(displayTitle)}</span>
               <span class="desktop-task-badges">${desktopBadgesHtml}</span>
             </div>
-            ${this.renderTaskNoteBlock(t)}
+            ${isBookTask ? '' : this.renderTaskNoteBlock(t)}
           </div>
           <div class="desktop-task-controls">
             ${desktopRolePillHtml}
@@ -692,7 +699,7 @@ const App = {
             <button type="button" class="btn" style="padding:2px 7px; font-size:0.74rem; line-height:1;" onclick="App.deleteActiveTask('${t.id}')" title="Usuń przypomnienie / zadanie">✕</button>
           </div>
         </div>
-        ${isBookTask ? this.renderBookCardWidget(sawObj, t.id) : ''}
+        ${isBookTask ? this.renderBookCardWidget(activeBookObj, t.id) : ''}
         ${isShoppingTask ? this.renderShoppingCardWidget(t) : ''}
       </div>
     `;
@@ -827,6 +834,14 @@ const App = {
         if (!Array.isArray(mc.spawnedShopDates)) mc.spawnedShopDates = [];
         if (!mc.spawnedShopDates.includes(dStr)) mc.spawnedShopDates.push(dStr);
       }
+      if (t.isBookTask && Store.state.booksConfig) {
+        const bc = Store.state.booksConfig;
+        const dStr = t.bookDate || t.scheduledDate || today;
+        if (!Array.isArray(bc.dismissedBookDates)) bc.dismissedBookDates = [];
+        if (!bc.dismissedBookDates.includes(dStr)) bc.dismissedBookDates.push(dStr);
+        if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
+        if (!bc.spawnedBookDates.includes(dStr)) bc.spawnedBookDates.push(dStr);
+      }
       if (linkedRem) {
         linkedRem.date = newDate;
         linkedRem.title = t.title;
@@ -922,6 +937,15 @@ const App = {
       if (!Array.isArray(mc.spawnedShopDates)) mc.spawnedShopDates = [];
       if (!mc.spawnedShopDates.includes(dStr)) mc.spawnedShopDates.push(dStr);
     }
+    // 5. Jeśli zadanie było przypomnieniem o czytaniu książki — oznacz termin jako odrzucony
+    if (t && t.isBookTask && Store.state.booksConfig) {
+      const bc = Store.state.booksConfig;
+      const dStr = t.bookDate || t.scheduledDate || this.today();
+      if (!Array.isArray(bc.dismissedBookDates)) bc.dismissedBookDates = [];
+      if (!bc.dismissedBookDates.includes(dStr)) bc.dismissedBookDates.push(dStr);
+      if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
+      if (!bc.spawnedBookDates.includes(dStr)) bc.spawnedBookDates.push(dStr);
+    }
     this.save();
     this.renderAll();
   },
@@ -953,27 +977,10 @@ const App = {
     this.renderAll();
   },
 
-  doneTask(id, skipBookPrompt = false) {
+  doneTask(id) {
     const idx = Store.state.tasks.findIndex(x => x.id === id);
     if (idx < 0) return;
-    const candidateTask = Store.state.tasks[idx];
     const today = this.today();
-
-    // Dla spersonalizowanego zadania Książki: jeśli jeszcze dziś nie wpisano liczby przeczytanych stron, zapytaj z domyślną dzisiejszą normą
-    const linkedSawPre = candidateTask.sawId ? (Store.state.saw || []).find(s => s.id === candidateTask.sawId) : null;
-    if (!skipBookPrompt && linkedSawPre && linkedSawPre.isBookTracker && linkedSawPre.book && linkedSawPre.book.totalPages > 0) {
-      const preStats = this.getBookStats(linkedSawPre, today);
-      if (!preStats.hasEntryToday && preStats.remainingNow > 0) {
-        const labelBook = linkedSawPre.book.bookTitle ? `„${linkedSawPre.book.bookTitle}”` : linkedSawPre.title;
-        const ans = prompt(
-          `📚 ${labelBook}\nIle stron przeczytałeś dzisiaj (${today})?\n(Dzisiejsza norma do wyrobienia się w planie: ${preStats.todayQuota} str.)`,
-          String(preStats.todayQuota)
-        );
-        if (ans === null) return;
-        const pages = Math.max(0, parseInt(String(ans).trim(), 10) || 0);
-        this.setBookPagesForDate(linkedSawPre.id, today, pages, false);
-      }
-    }
 
     const [t] = Store.state.tasks.splice(idx, 1);
     const doneTs = Math.max(Date.now(), (t.updatedAt || t.createdAt || 0) + 1);
@@ -998,11 +1005,6 @@ const App = {
     if (t.sawId) {
       const sawItem = (Store.state.saw || []).find(s => s.id === t.sawId);
       if (sawItem) {
-        if (sawItem.isBookTracker && sawItem.book && sawItem.book.totalPages > 0) {
-          const postStats = this.getBookStats(sawItem, today);
-          const bName = sawItem.book.bookTitle ? `: „${sawItem.book.bookTitle}”` : '';
-          archiveTitle = `${t.title}${bName} (+${postStats.readToday} str. · ${postStats.totalRead}/${postStats.totalPages} str.)`;
-        }
         if (!Array.isArray(sawItem.doneDays)) sawItem.doneDays = [];
         if (!Array.isArray(sawItem.spawnedDates)) sawItem.spawnedDates = [];
         const targetDay = t.sawDate || today;
@@ -1017,6 +1019,21 @@ const App = {
           });
         }
       }
+    }
+
+    if (t.isBookTask && Store.state.booksConfig) {
+      const bc = Store.state.booksConfig;
+      const bookDay = t.bookDate || t.scheduledDate || today;
+      const bk = this.getBookForTask(t);
+      if (bk) {
+        archiveTitle = `📚 Książka: „${bk.title}” (str. ${bk.currentPage}/${bk.totalPages})`;
+      }
+      if (!Array.isArray(bc.doneBookDates)) bc.doneBookDates = [];
+      if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
+      if (!bc.doneBookDates.includes(bookDay)) bc.doneBookDates.push(bookDay);
+      if (!bc.spawnedBookDates.includes(bookDay)) bc.spawnedBookDates.push(bookDay);
+      if (!bc.doneBookDates.includes(today)) bc.doneBookDates.push(today);
+      if (!bc.spawnedBookDates.includes(today)) bc.spawnedBookDates.push(today);
     }
 
     if (t.isShoppingTask && Store.state.mealsConfig) {
@@ -1050,6 +1067,9 @@ const App = {
       sawDate: t.sawDate || null,
       sawFreq: t.sawFreq || null,
       leadDays: t.leadDays || 0,
+      isBookTask: Boolean(t.isBookTask),
+      bookId: t.bookId || null,
+      bookDate: t.bookDate || null,
       isShoppingTask: Boolean(t.isShoppingTask),
       shopDate: t.shopDate || null,
       isGoalSubtask: Boolean(t.isGoalSubtask),
@@ -1307,6 +1327,81 @@ const App = {
             spawnedNewTask = true;
           }
           if (!mc.spawnedShopDates.includes(latestShop)) mc.spawnedShopDates.push(latestShop);
+          changed = true;
+        }
+      }
+    }
+
+    // 2c. Automatyczne przypomnienie o czytaniu książki z osobnego modułu Książki (📚)
+    const bc = Store.state.booksConfig;
+    const activeReadingBook = this.getActiveReadingBook();
+    if (bc && bc.enabled !== false && activeReadingBook && Array.isArray(bc.activeDays) && bc.activeDays.length > 0) {
+      if (!Array.isArray(bc.doneBookDates)) bc.doneBookDates = [];
+      if (!Array.isArray(bc.dismissedBookDates)) bc.dismissedBookDates = [];
+      if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
+
+      const activeBookTasks = (Store.state.tasks || [])
+        .filter(t => t && t.isBookTask)
+        .sort((a, b) => String(a.scheduledDate || '').localeCompare(String(b.scheduledDate || '')));
+
+      if (activeBookTasks.length > 1) {
+        const dropBooks = activeBookTasks.slice(1);
+        const dropIds = new Set(dropBooks.map(t => t.id));
+        Store.state.tasks = Store.state.tasks.filter(t => !dropIds.has(t.id));
+        dropBooks.forEach(dt => {
+          if (dt.bookDate) bc.spawnedBookDates = bc.spawnedBookDates.filter(d => d !== dt.bookDate);
+        });
+        changed = true;
+      }
+
+      const hasUnfinishedBookTask = (Store.state.tasks || []).some(t => t && t.isBookTask);
+      const alreadyReadToday = bc.doneBookDates.includes(today);
+
+      if (!hasUnfinishedBookTask && !alreadyReadToday) {
+        const minBookStart = activeReadingBook.startedAt && activeReadingBook.startedAt > D.addDays(today, -6)
+          ? activeReadingBook.startedAt
+          : D.addDays(today, -6);
+        const startScan = bc.spawnedBookDates.length > 0 ? minBookStart : today;
+        const dueBookDates = [];
+        let curB = startScan;
+        let guardB = 0;
+        while (curB <= today && guardB++ < 15) {
+          if (bc.activeDays.includes(D.dow(curB))) dueBookDates.push(curB);
+          curB = D.addDays(curB, 1);
+        }
+
+        const pendingBook = dueBookDates.filter(cur => {
+          const bTaskId = `t_book_${cur}`;
+          const sp = bc.spawnedBookDates.includes(cur);
+          const dn = bc.doneBookDates.includes(cur);
+          const dm = bc.dismissedBookDates.includes(cur) || Boolean(Store.state.deleted && Store.state.deleted['tasks:' + bTaskId]);
+          return !sp && !dn && !dm;
+        });
+
+        if (pendingBook.length > 0) {
+          const latestBookCur = pendingBook[pendingBook.length - 1];
+          pendingBook.slice(0, -1).forEach(oldCur => {
+            if (!bc.spawnedBookDates.includes(oldCur)) bc.spawnedBookDates.push(oldCur);
+          });
+          const bTaskId = `t_book_${latestBookCur}`;
+          if (!Store.state.tasks.some(t => t.id === bTaskId)) {
+            Store.state.tasks.push({
+              id: bTaskId,
+              title: `📚 Książka: „${activeReadingBook.title}”`,
+              note: '',
+              roleId: bc.roleId || 'r2',
+              q: Number(bc.q) || 2,
+              scheduledDate: latestBookCur,
+              isBookTask: true,
+              bookId: activeReadingBook.id,
+              bookDate: latestBookCur,
+              delayDays: Math.max(0, D.diff(today, latestBookCur)),
+              year: parseInt(latestBookCur.slice(0, 4), 10) || Store.state.year,
+              createdAt: Date.now()
+            });
+            spawnedNewTask = true;
+          }
+          if (!bc.spawnedBookDates.includes(latestBookCur)) bc.spawnedBookDates.push(latestBookCur);
           changed = true;
         }
       }
@@ -2026,7 +2121,7 @@ const App = {
         }
       }
       if (searchQ.trim()) {
-        const hay = [s.title, s.note, s.book?.bookTitle, this.getSawFreqLabel(freq)].filter(Boolean).join(' ');
+        const hay = [s.title, s.note, this.getSawFreqLabel(freq)].filter(Boolean).join(' ');
         if (!this.matchesQuery(hay, searchQ)) return false;
       }
       return true;
@@ -2073,10 +2168,9 @@ const App = {
                     <input type="text" class="input-clean" style="font-weight:700; padding:6px 9px; margin-bottom:5px;" value="${this.esc(s.title)}" oninput="App.updateSawTitle('${s.id}', this.value)" placeholder="Nazwa zadania...">
                     <input type="text" class="input-clean" style="font-size:0.75rem; padding:4px 8px; color:var(--text-muted);" value="${this.esc(s.note || '')}" oninput="App.updateSawNote('${s.id}', this.value)" placeholder="Notatka (opcjonalnie)...">
                   ` : `
-                    <strong>${this.esc(s.title)}${(s.isBookTracker && s.book && s.book.bookTitle) ? `: „${this.esc(s.book.bookTitle)}”` : ''}</strong>
+                    <strong>${this.esc(s.title)}</strong>
                     ${s.note ? `<div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px; white-space:pre-wrap;">${this.esc(s.note)}</div>` : ''}
                   `}
-                  ${s.isBookTracker ? this.renderBookSawPanel(s) : ''}
                   <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:5px;">
                     <span style="font-size:0.7rem; color:var(--text-muted); background:var(--surface-alt); border:1px solid var(--border); padding:1px 7px; border-radius:999px;">
                       📅 Start: <strong>${this.esc(startDate)}</strong>
@@ -3089,11 +3183,7 @@ const App = {
     const newTaskId = 't_' + Date.now();
     const doneDayStr = item.doneDay || (/^\d{4}-\d{2}-\d{2}/.test(String(item.doneAt || '')) ? String(item.doneAt).slice(0, 10) : today);
 
-    // Rozpoznaj powiązaną pozycję z Ostrzenia Piły (również dla starszych wpisów Książki sprzed v16.1)
-    let sawObj = item.sawId ? (Store.state.saw || []).find(s => s.id === item.sawId) : null;
-    if (!sawObj && /\(\+\d+\s*str\.\s*·\s*\d+\/\d+\s*str\.\)\s*$/i.test(String(item.title || '').trim())) {
-      sawObj = (Store.state.saw || []).find(s => s && s.isBookTracker) || null;
-    }
+    const sawObj = item.sawId ? (Store.state.saw || []).find(s => s.id === item.sawId) : null;
 
     const restoredTask = {
       id: newTaskId,
@@ -3141,6 +3231,25 @@ const App = {
         }
       }
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isShoppingTask);
+    }
+
+    if (item.isBookTask) {
+      const targetBookDate = item.bookDate || item.scheduledDate || today;
+      restoredTask.isBookTask = true;
+      restoredTask.bookId = item.bookId || (this.getActiveReadingBook()?.id || null);
+      restoredTask.bookDate = targetBookDate;
+      restoredTask.restoredFromArchive = true;
+      restoredTask.restoredDoneDay = doneDayStr;
+      if (Store.state.booksConfig) {
+        const bc = Store.state.booksConfig;
+        if (Array.isArray(bc.doneBookDates)) {
+          bc.doneBookDates = bc.doneBookDates.filter(d => d !== targetBookDate && d !== doneDayStr);
+        }
+        if (Array.isArray(bc.dismissedBookDates)) {
+          bc.dismissedBookDates = bc.dismissedBookDates.filter(d => d !== targetBookDate && d !== doneDayStr);
+        }
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
     }
 
     if (item.remId) {
@@ -3453,632 +3562,518 @@ const App = {
     if (root) root.innerHTML = '';
   },
 
-  /* ---- SPERSONALIZOWANY SYSTEM CZYTANIA KSIĄŻKI (OSTRZENIE PIŁY + UMYSŁ & STUDIA) ---- */
-  _bookModalDays: [0, 1, 2, 3, 4, 5, 6],
-  _editingBookLog: null, // { sawId, date }
-
-  formatBookScheduleBreakdown(pages, days) {
-    const p = Math.max(0, parseInt(pages, 10) || 0);
-    const d = Math.max(1, parseInt(days, 10) || 1);
-    if (p <= 0) return '0 str. (książka ukończona!)';
-    if (d === 1) return `${p} str. (ostatni dzień planu)`;
-    const base = Math.floor(p / d);
-    const extra = p % d;
-    const normal = d - extra;
-    if (extra === 0) {
-      return `po ${base} str. dziennie (${d} dni)`;
-    }
-    if (base === 0) {
-      return `po 1 str. przez ${p} ${p === 1 ? 'dzień' : 'dni'}`;
-    }
-    const avg = (p / d).toFixed(1).replace('.', ',');
-    // Pokaż najpierw częstszą stawkę dzienną
-    if (extra >= normal) {
-      return `śr. ${avg} str./dzień (${extra} ${extra === 1 ? 'dzień' : 'dni'} × ${base + 1} str. i ${normal} ${normal === 1 ? 'dzień' : 'dni'} × ${base} str.)`;
-    }
-    return `śr. ${avg} str./dzień (${normal} ${normal === 1 ? 'dzień' : 'dni'} × ${base} str. i ${extra} ${extra === 1 ? 'dzień' : 'dni'} × ${base + 1} str.)`;
+  /* ============================================================================
+     OSOBNY MODUŁ KSIĄŻEK I HISTORII CZYTANIA (📚 W PASKU BOCZNYM)
+     ============================================================================ */
+  getActiveReadingBook() {
+    const books = Store.state.books || [];
+    return books.find(b => b && b.status !== 'finished' && b.currentPage < b.totalPages) || null;
   },
 
-  getBookStats(s, todayStr, overrideBook = null) {
+  getBookForTask(t) {
+    const books = Store.state.books || [];
+    if (t && t.bookId) {
+      const exact = books.find(b => b && b.id === t.bookId);
+      if (exact) return exact;
+    }
+    return this.getActiveReadingBook() || books[0] || null;
+  },
+
+  getBookProgress(book, todayStr = null) {
     const today = todayStr || this.today();
-    const bk = overrideBook || (s && s.book) || {};
-    const totalPages = Math.max(0, parseInt(bk.totalPages, 10) || 0);
-    const targetDays = Math.max(1, parseInt(bk.targetDays, 10) || 7);
-    const planStartDate = /^\d{4}-\d{2}-\d{2}$/.test(String(bk.planStartDate || ''))
-      ? String(bk.planStartDate)
+    const totalPages = Math.max(1, parseInt(book?.totalPages, 10) || 1);
+    const currentPage = Math.min(totalPages, Math.max(0, parseInt(book?.currentPage, 10) || 0));
+    const remaining = Math.max(0, totalPages - currentPage);
+    const pct = Math.min(100, Math.round((currentPage / totalPages) * 100));
+    const startedAt = /^\d{4}-\d{2}-\d{2}$/.test(String(book?.startedAt || '')) ? String(book.startedAt) : today;
+    const isFinished = book?.status === 'finished' || currentPage >= totalPages;
+    const endDate = isFinished
+      ? (/^\d{4}-\d{2}-\d{2}$/.test(String(book?.finishedAt || '')) ? String(book.finishedAt) : today)
       : today;
-    const targetEndDate = D.addDays(planStartDate, targetDays - 1);
-
-    const dailyLog = (bk.dailyLog && typeof bk.dailyLog === 'object') ? bk.dailyLog : {};
-    const hasEntryToday = Object.prototype.hasOwnProperty.call(dailyLog, today);
-    const readToday = hasEntryToday ? Math.max(0, parseInt(dailyLog[today], 10) || 0) : 0;
-    const loggedSum = Object.values(dailyLog).reduce((acc, v) => acc + (Math.max(0, parseInt(v, 10) || 0)), 0);
-    const baseRead = Math.max(0, parseInt(bk.baseReadPages, 10) || 0);
-    const rawTotalRead = baseRead + loggedSum;
-    const totalRead = totalPages > 0 ? Math.min(totalPages, rawTotalRead) : rawTotalRead;
-    const readBeforeToday = Math.max(0, totalRead - readToday);
-
-    const remainingBeforeToday = Math.max(0, totalPages - readBeforeToday);
-    const remainingNow = Math.max(0, totalPages - totalRead);
-    const pct = totalPages > 0 ? Math.min(100, Math.round((totalRead / totalPages) * 100)) : 0;
-
-    // Liczba dni kalendarzowych w wybranym celu (np. 7 dni: w 1. dniu = 7 dni, po wpisaniu dzisiejszego czytania = 6 dni)
-    const effStart = today > planStartDate ? today : planStartDate;
-    const daysFromToday = today <= targetEndDate ? Math.max(1, D.diff(targetEndDate, effStart) + 1) : 1;
-    const daysAfterToday = today < targetEndDate ? Math.max(0, D.diff(targetEndDate, effStart)) : 0;
-
-    const todayQuota = remainingBeforeToday <= 0
-      ? 0
-      : Math.max(1, Math.round(remainingBeforeToday / daysFromToday));
-
-    const nextDayQuota = remainingNow <= 0
-      ? 0
-      : (daysAfterToday > 0 ? Math.max(1, Math.round(remainingNow / daysAfterToday)) : remainingNow);
-
-    const scheduleFromTodayLabel = this.formatBookScheduleBreakdown(remainingBeforeToday, daysFromToday);
-    const scheduleAfterTodayLabel = daysAfterToday > 0
-      ? this.formatBookScheduleBreakdown(remainingNow, daysAfterToday)
-      : `${remainingNow} str.`;
-
-    const logEntries = Object.keys(dailyLog)
-      .sort((a, b) => a.localeCompare(b))
-      .map(dk => ({ date: dk, pages: Math.max(0, parseInt(dailyLog[dk], 10) || 0) }));
-
+    const totalDays = Math.max(1, D.diff(endDate, startedAt) + 1);
     return {
-      bookTitle: String(bk.bookTitle || ''),
       totalPages,
-      targetDays,
-      planStartDate,
-      targetEndDate,
-      baseRead,
-      hasEntryToday,
-      readToday,
-      readBeforeToday,
-      totalRead,
-      remainingBeforeToday,
-      remainingNow,
+      currentPage,
+      remaining,
       pct,
-      daysFromToday,
-      daysAfterToday,
-      todayQuota,
-      nextDayQuota,
-      scheduleFromTodayLabel,
-      scheduleAfterTodayLabel,
-      logEntries,
-      isPastDeadline: today > targetEndDate && remainingNow > 0
+      startedAt,
+      finishedAt: isFinished ? endDate : '',
+      isFinished,
+      totalDays
     };
   },
 
-  setBookPagesForDate(sawId, dateStr, pagesVal, rerender = true) {
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    if (!s) return;
-    const today = this.today();
-    const dk = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? String(dateStr) : today;
-    if (!s.book || typeof s.book !== 'object') {
-      s.book = { bookId: 'bk_' + Date.now(), bookTitle: '', totalPages: 0, targetDays: 7, planStartDate: today, baseReadPages: 0, dailyLog: {}, dailyLogStamps: {}, updatedAt: Date.now() };
+  updateBookCurrentPage(bookId, rawPageVal, completeTaskId = null, overrideTodayStr = null) {
+    const book = (Store.state.books || []).find(b => b && b.id === bookId);
+    if (!book) return null;
+    const today = overrideTodayStr || this.today();
+    const totalPages = Math.max(1, parseInt(book.totalPages, 10) || 1);
+    const parsed = parseInt(String(rawPageVal ?? '').trim(), 10);
+    if (isNaN(parsed)) return null;
+
+    const clamped = Math.min(totalPages, Math.max(0, parsed));
+    book.currentPage = clamped;
+    if (clamped >= totalPages) {
+      book.status = 'finished';
+      book.finishedAt = today;
+    } else {
+      book.status = 'reading';
+      book.finishedAt = '';
     }
-    if (!s.book.dailyLog || typeof s.book.dailyLog !== 'object') s.book.dailyLog = {};
-    if (!s.book.dailyLogStamps || typeof s.book.dailyLogStamps !== 'object') s.book.dailyLogStamps = {};
+    book.updatedAt = Date.now();
 
-    const cleanPages = Math.max(0, parseInt(pagesVal, 10) || 0);
-    s.book.dailyLog[dk] = cleanPages;
-    const now = Date.now();
-    s.book.dailyLogStamps[dk] = now;
-    s.book.updatedAt = now;
+    // Zsynchronizuj tytuł aktywnego zadania książkowego, jeśli istnieje
+    (Store.state.tasks || []).forEach(t => {
+      if (t && t.isBookTask && t.bookId === book.id) {
+        t.title = `📚 Książka: „${book.title}”`;
+      }
+    });
 
-    if (this._editingBookLog && this._editingBookLog.sawId === sawId) {
-      this._editingBookLog = null;
-    }
+    const taskToFinish = completeTaskId || (book.status === 'finished'
+      ? (Store.state.tasks || []).find(t => t && t.isBookTask && t.bookId === book.id)?.id
+      : null);
 
-    if (rerender) {
+    if (taskToFinish) {
+      this.doneTask(taskToFinish);
+    } else {
       this.save();
       this.renderAll();
     }
+    return this.getBookProgress(book, today);
   },
 
-  setBookPagesToday(sawId, pagesVal, rerender = true) {
-    this.setBookPagesForDate(sawId, this.today(), pagesVal, rerender);
+  submitBookPageFromCard(bookId, taskId, form, shouldComplete = false) {
+    if (!form) return;
+    const raw = form.currentPage ? form.currentPage.value.trim() : '';
+    if (raw === '') {
+      if (shouldComplete) this.doneTask(taskId);
+      return;
+    }
+    this.updateBookCurrentPage(bookId, raw, shouldComplete ? taskId : null);
   },
 
-  deleteBookLogEntry(sawId, dateStr) {
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    if (!s || !s.book || !s.book.dailyLog) return;
-    const curPages = s.book.dailyLog[dateStr];
-    if (curPages === undefined) return;
-    if (!confirm(`Czy na pewno chcesz usunąć wpis czytania z dnia ${dateStr} (${curPages} str.)?`)) return;
-    delete s.book.dailyLog[dateStr];
-    if (!s.book.dailyLogStamps) s.book.dailyLogStamps = {};
-    const now = Date.now();
-    s.book.dailyLogStamps[dateStr] = now;
-    s.book.updatedAt = now;
-    if (this._editingBookLog && this._editingBookLog.sawId === sawId && this._editingBookLog.date === dateStr) {
-      this._editingBookLog = null;
+  renderBookCardWidget(book, taskId) {
+    if (!book) {
+      return `
+        <div class="book-compact-box" onclick="event.stopPropagation()">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span style="font-size:0.73rem; color:var(--text-muted);">Dodaj aktualną książkę w zakładce 📚 Książki</span>
+            <button type="button" class="btn btn-primary" style="padding:2px 9px; font-size:0.7rem;" onclick="App.switchTab('books')">📚 Dodaj książkę</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const st = this.getBookProgress(book);
+    const formId = `bookCompactForm_${taskId}`;
+    return `
+      <div class="book-compact-box" onclick="event.stopPropagation()">
+        <div class="book-compact-top">
+          <span style="font-size:0.72rem; font-weight:800; color:var(--text-main); white-space:nowrap;">
+            📖 ${st.currentPage}/${st.totalPages} (${st.pct}%)
+          </span>
+          <div class="book-progress-track" style="height:6px;">
+            <div class="book-progress-fill" style="width:${st.pct}%;"></div>
+          </div>
+          <span style="font-size:0.7rem; color:var(--text-muted); white-space:nowrap; font-weight:600;">
+            ${st.isFinished ? '✅ Ukończona' : `zostało ${st.remaining} str.`}
+          </span>
+          <button type="button" class="btn" style="padding:1px 7px; font-size:0.7rem; flex-shrink:0;" onclick="App.switchTab('books')" title="Otwórz zakładkę Książki">📚</button>
+        </div>
+        <form id="${formId}" class="book-compact-form" onsubmit="event.preventDefault(); App.submitBookPageFromCard('${book.id}', '${taskId}', this, false);">
+          <span style="font-size:0.71rem; color:var(--text-muted); font-weight:600;">Jestem na str.:</span>
+          <input type="number" name="currentPage" min="0" max="${st.totalPages}" class="input-clean book-compact-input" value="${st.currentPage}" placeholder="${st.currentPage}">
+          <span style="font-size:0.71rem; color:var(--text-muted);">/ ${st.totalPages}</span>
+          <button type="submit" class="btn" style="padding:2px 8px; font-size:0.7rem;">Zapisz</button>
+          <button type="button" class="btn btn-primary" style="padding:2px 9px; font-size:0.7rem; margin-left:auto;" onclick="App.submitBookPageFromCard('${book.id}', '${taskId}', document.getElementById('${formId}'), true)" title="Zapisz stronę i odhacz dzisiejsze czytanie">✓ Odhacz</button>
+        </form>
+      </div>
+    `;
+  },
+
+  touchBooksConfigStamp() {
+    if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
+    Store.state.fieldStamps['booksConfig'] = Date.now();
+  },
+
+  toggleBooksReminderEnabled() {
+    const bc = Store.state.booksConfig;
+    if (!bc) return;
+    bc.enabled = !bc.enabled;
+    this.touchBooksConfigStamp();
+    if (!bc.enabled) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
+    } else {
+      this.processDueReminders();
     }
     this.save();
     this.renderAll();
-    if (document.getElementById('bookSetupForm')) {
-      this.openBookSetupModal(sawId);
-    }
   },
 
-  startEditBookLogEntry(sawId, dateStr, containerPrefix = 'card') {
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    if (!s || !s.book || !s.book.dailyLog) return;
-    this._editingBookLog = { sawId, date: dateStr };
-    this.renderAll();
-    setTimeout(() => {
-      const inp = document.querySelector(`input[data-book-pages-input="${containerPrefix}_${sawId}"]`);
-      if (inp) {
-        inp.focus();
-        inp.select();
+  toggleBookWeekday(dowIdx) {
+    const bc = Store.state.booksConfig;
+    if (!bc) return;
+    if (!Array.isArray(bc.activeDays)) bc.activeDays = [0, 1, 2, 3, 4, 5, 6];
+    const today = this.today();
+    const i = bc.activeDays.indexOf(dowIdx);
+    if (i >= 0) {
+      bc.activeDays.splice(i, 1);
+      if (D.dow(today) === dowIdx) {
+        Store.state.tasks = (Store.state.tasks || []).filter(t => !(t.isBookTask && t.bookDate === today));
+        bc.spawnedBookDates = (bc.spawnedBookDates || []).filter(d => d !== today);
       }
-    }, 0);
-  },
-
-  cancelEditBookLogEntry() {
-    this._editingBookLog = null;
+    } else {
+      bc.activeDays.push(dowIdx);
+      if (D.dow(today) === dowIdx) {
+        bc.spawnedBookDates = (bc.spawnedBookDates || []).filter(d => d !== today);
+      }
+    }
+    bc.activeDays.sort((a, b) => a - b);
+    this.touchBooksConfigStamp();
+    this.processDueReminders();
+    this.save();
     this.renderAll();
   },
 
-  submitBookLogForm(sawId, form) {
-    if (!form) return;
-    const dk = (form.logDate && form.logDate.value) ? form.logDate.value : this.today();
-    const raw = form.pages ? form.pages.value.trim() : '';
-    if (raw === '') {
-      alert('Wpisz liczbę przeczytanych stron.');
+  setBooksQ(qVal) {
+    const bc = Store.state.booksConfig;
+    if (!bc) return;
+    bc.q = Math.min(4, Math.max(1, parseInt(qVal, 10) || 2));
+    (Store.state.tasks || []).forEach(t => { if (t.isBookTask) t.q = bc.q; });
+    this.touchBooksConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  setBooksRole(roleId) {
+    const bc = Store.state.booksConfig;
+    if (!bc) return;
+    bc.roleId = roleId || 'r2';
+    (Store.state.tasks || []).forEach(t => { if (t.isBookTask) t.roleId = bc.roleId; });
+    this.touchBooksConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  spawnBookTaskNow() {
+    const bc = Store.state.booksConfig;
+    const activeBook = this.getActiveReadingBook();
+    if (!bc || !activeBook) return;
+    const today = this.today();
+    if ((Store.state.tasks || []).some(t => t.isBookTask)) {
+      this.switchTab('matrix');
       return;
     }
-    const pages = Math.max(0, parseInt(raw, 10) || 0);
-    this.setBookPagesForDate(sawId, dk, pages, true);
+    bc.doneBookDates = (bc.doneBookDates || []).filter(d => d !== today);
+    bc.dismissedBookDates = (bc.dismissedBookDates || []).filter(d => d !== today);
+    if (Store.state.deleted) delete Store.state.deleted[`tasks:t_book_${today}`];
+    if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
+    if (!bc.spawnedBookDates.includes(today)) bc.spawnedBookDates.push(today);
+    Store.state.tasks.push({
+      id: `t_book_${today}`,
+      title: `📚 Książka: „${activeBook.title}”`,
+      note: '',
+      roleId: bc.roleId || 'r2',
+      q: Number(bc.q) || 2,
+      scheduledDate: today,
+      isBookTask: true,
+      bookId: activeBook.id,
+      bookDate: today,
+      delayDays: 0,
+      year: Store.state.year,
+      createdAt: Date.now()
+    });
+    this.touchBooksConfigStamp();
+    this.save();
+    this.renderAll();
   },
 
-  completeBookDayFromCard(taskId, sawId, formId) {
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    if (!s) return;
-    const today = this.today();
-    const stats = this.getBookStats(s, today);
-    const form = document.getElementById(formId);
-    const raw = (form && form.pages) ? form.pages.value.trim() : '';
-    const dk = (form && form.logDate && form.logDate.value) ? form.logDate.value : today;
-    if (raw !== '') {
-      const pages = Math.max(0, parseInt(raw, 10) || 0);
-      this.setBookPagesForDate(sawId, dk, pages, false);
-    } else if (!stats.hasEntryToday) {
-      this.setBookPagesForDate(sawId, today, stats.todayQuota, false);
-    }
-    this.doneTask(taskId, true);
-  },
-
-  renderBookLogChips(s, st, prefix) {
-    if (!st.logEntries.length && !st.baseRead) return '';
-    return `
-      <div class="book-log-chips">
-        <span style="font-size:0.68rem; color:var(--text-muted); font-weight:700;">Wpisy:</span>
-        ${st.baseRead > 0 ? `<span class="book-log-chip" title="Strony przeczytane wcześniej (możesz zmienić w ⚙️ Książka)">🔖 Wcześniej: ${st.baseRead} str.</span>` : ''}
-        ${st.logEntries.map(e => `
-          <span class="book-log-chip" style="${this._editingBookLog && this._editingBookLog.sawId === s.id && this._editingBookLog.date === e.date ? 'border-color:var(--accent); background:var(--accent-light);' : ''}">
-            <span>📅 ${this.esc(e.date.slice(5))}: <strong>${e.pages} str.</strong></span>
-            <button type="button" class="book-log-chip-btn" onclick="App.startEditBookLogEntry('${s.id}', '${e.date}', '${prefix}')" title="Edytuj liczbę stron z dnia ${e.date}">✏️</button>
-            <button type="button" class="book-log-chip-btn" onclick="App.deleteBookLogEntry('${s.id}', '${e.date}')" title="Usuń ten wpis">✕</button>
-          </span>
-        `).join('')}
-      </div>
-    `;
-  },
-
-  renderBookCardWidget(s, taskId) {
-    const today = this.today();
-    const st = this.getBookStats(s, today);
-    if (!st.totalPages) {
-      return `
-        <div class="book-tracker-box">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:0.74rem; color:var(--text-muted);">📖 Ustaw tytuł książki, liczbę stron i czas czytania:</span>
-            <button type="button" class="btn btn-primary" style="padding:3px 9px; font-size:0.72rem;" onclick="App.openBookSetupModal('${s.id}')">📖 Ustaw książkę</button>
-          </div>
-        </div>
-      `;
-    }
-
-    const isEditingEntry = Boolean(this._editingBookLog && this._editingBookLog.sawId === s.id);
-    const activeDate = isEditingEntry ? this._editingBookLog.date : today;
-    const existingForActiveDate = (s.book && s.book.dailyLog && Object.prototype.hasOwnProperty.call(s.book.dailyLog, activeDate))
-      ? s.book.dailyLog[activeDate]
-      : '';
-    const formId = `bookCardForm_${taskId}`;
-
-    let statusHtml = '';
-    if (st.remainingNow <= 0) {
-      statusHtml = `
-        <div class="book-norm-badge done">
-          <span>🎉 Książka przeczytana w całości (${st.totalPages}/${st.totalPages} str.)!</span>
-        </div>
-      `;
-    } else if (!st.hasEntryToday) {
-      statusHtml = `
-        <div class="book-norm-badge">
-          <span>🎯 Dzisiaj do przeczytania: <strong>${st.todayQuota} str.</strong></span>
-          <span style="font-size:0.68rem; font-weight:600; opacity:0.92;">Zostało ${st.remainingNow} str. na ${st.daysFromToday} ${st.daysFromToday === 1 ? 'dzień' : 'dni'}: ${this.esc(st.scheduleFromTodayLabel)}</span>
-        </div>
-      `;
-    } else {
-      statusHtml = `
-        <div class="book-norm-badge done">
-          <span>✅ Zapisano (${today.slice(5)}): <strong>${st.readToday} str.</strong> · Zostało <strong>${st.remainingNow} str.</strong></span>
-          ${st.daysAfterToday > 0
-            ? `<span style="font-size:0.68rem; font-weight:700;">⏭️ Na kolejne ${st.daysAfterToday} ${st.daysAfterToday === 1 ? 'dzień' : 'dni'}: ${this.esc(st.scheduleAfterTodayLabel)}</span>`
-            : `<span style="font-size:0.68rem; font-weight:700;">📅 Koniec planu dzisiaj (zostało ${st.remainingNow} str.)</span>`}
-        </div>
-      `;
-    }
-
-    return `
-      <div class="book-tracker-box" onclick="event.stopPropagation()">
-        <div class="book-progress-row">
-          <span style="font-size:0.72rem; font-weight:700; color:var(--text-main); white-space:nowrap;">
-            📖 <strong>${st.totalRead}/${st.totalPages}</strong> (${st.pct}%)
-          </span>
-          <div class="book-progress-track" title="Pozostało ${st.remainingNow} str.">
-            <div class="book-progress-fill" style="width:${st.pct}%;"></div>
-          </div>
-          <span style="font-size:0.69rem; color:var(--text-muted); white-space:nowrap;">zostało ${st.remainingNow}</span>
-          <button type="button" class="btn" style="padding:2px 7px; font-size:0.68rem; flex-shrink:0;" onclick="App.openBookSetupModal('${s.id}')" title="Zmień książkę, liczbę stron lub dni czytania">
-            ${st.remainingNow <= 0 ? '📚 Nowa' : '⚙️ Książka'}
-          </button>
-        </div>
-        ${statusHtml}
-        <form id="${formId}" class="book-quick-log-row" onsubmit="event.preventDefault(); App.submitBookLogForm('${s.id}', this);">
-          <input type="date" name="logDate" class="input-clean book-date-input" value="${this.esc(activeDate)}" title="Data czytania">
-          <input type="number" name="pages" data-book-pages-input="card_${s.id}" min="0" max="${st.totalPages}" class="input-clean book-pages-input"
-            value="${isEditingEntry ? existingForActiveDate : ''}" placeholder="${st.hasEntryToday ? st.readToday : st.todayQuota}">
-          <span style="font-size:0.71rem; color:var(--text-muted);">str.</span>
-          <button type="submit" class="btn ${isEditingEntry ? 'btn-primary' : ''}" style="padding:3px 8px; font-size:0.7rem;">
-            ${isEditingEntry ? '✓ Zmień wpis' : '+ Zapisz wpis'}
-          </button>
-          ${isEditingEntry ? `<button type="button" class="btn" style="padding:3px 7px; font-size:0.7rem;" onclick="App.cancelEditBookLogEntry()">Anuluj</button>` : ''}
-          <button type="button" class="btn btn-primary" style="padding:3px 9px; font-size:0.7rem; margin-left:auto;" onclick="App.completeBookDayFromCard('${taskId}', '${s.id}', '${formId}')" title="Zapisz wpis i odhacz dzisiejsze zadanie">✓ Odhacz dzień</button>
-        </form>
-        ${this.renderBookLogChips(s, st, 'card')}
-      </div>
-    `;
-  },
-
-  renderBookSawPanel(s) {
-    const today = this.today();
-    const st = this.getBookStats(s, today);
-    if (!st.totalPages) {
-      return `
-        <div class="book-tracker-box" style="margin-top:6px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:0.74rem; color:var(--text-muted);">📚 System czytania: ustaw tytuł książki, liczbę stron i w ile dni chcesz ją przeczytać</span>
-            <button type="button" class="btn btn-primary" style="padding:4px 10px; font-size:0.73rem;" onclick="App.openBookSetupModal('${s.id}')">📖 Ustaw książkę</button>
-          </div>
-        </div>
-      `;
-    }
-
-    const isEditingEntry = Boolean(this._editingBookLog && this._editingBookLog.sawId === s.id);
-    const activeDate = isEditingEntry ? this._editingBookLog.date : today;
-    const existingForActiveDate = (s.book && s.book.dailyLog && Object.prototype.hasOwnProperty.call(s.book.dailyLog, activeDate))
-      ? s.book.dailyLog[activeDate]
-      : '';
-
-    return `
-      <div class="book-tracker-box" style="margin-top:6px;">
-        <div class="book-progress-row">
-          <span style="font-size:0.73rem; font-weight:700;">
-            📖 <strong>${st.totalRead}/${st.totalPages} str.</strong> (${st.pct}%) · zostało <strong>${st.remainingNow} str.</strong> (cel: ${st.targetDays} dni do ${this.esc(st.targetEndDate)})
-          </span>
-          <div class="book-progress-track">
-            <div class="book-progress-fill" style="width:${st.pct}%;"></div>
-          </div>
-          <button type="button" class="btn" style="padding:3px 9px; font-size:0.72rem; flex-shrink:0;" onclick="App.openBookSetupModal('${s.id}')">📖 Edytuj książkę</button>
-        </div>
-        <div style="font-size:0.72rem; color:var(--text-muted);">
-          ${st.remainingNow <= 0
-            ? '🎉 <strong>Książka ukończona!</strong>'
-            : (!st.hasEntryToday
-                ? `🎯 Dzisiaj do przeczytania: <strong>${st.todayQuota} str.</strong> · Zostało ${st.remainingNow} str. na ${st.daysFromToday} dni (${this.esc(st.scheduleFromTodayLabel)})`
-                : `✅ Zapisano dziś (${today.slice(5)}): <strong>${st.readToday} str.</strong> · Zostało <strong>${st.remainingNow} str.</strong> na ${st.daysAfterToday} dni → <strong>${this.esc(st.scheduleAfterTodayLabel)}</strong>`)}
-        </div>
-        <form class="book-quick-log-row" onsubmit="event.preventDefault(); App.submitBookLogForm('${s.id}', this);">
-          <input type="date" name="logDate" class="input-clean book-date-input" value="${this.esc(activeDate)}">
-          <input type="number" name="pages" data-book-pages-input="saw_${s.id}" min="0" max="${st.totalPages}" class="input-clean book-pages-input"
-            value="${isEditingEntry ? existingForActiveDate : ''}" placeholder="${st.hasEntryToday ? st.readToday : st.todayQuota}">
-          <span style="font-size:0.71rem; color:var(--text-muted);">str.</span>
-          <button type="submit" class="btn ${isEditingEntry ? 'btn-primary' : ''}" style="padding:3px 8px; font-size:0.7rem;">
-            ${isEditingEntry ? '✓ Zmień wpis' : '+ Zapisz wpis'}
-          </button>
-          ${isEditingEntry ? `<button type="button" class="btn" style="padding:3px 7px; font-size:0.7rem;" onclick="App.cancelEditBookLogEntry()">Anuluj</button>` : ''}
-        </form>
-        ${this.renderBookLogChips(s, st, 'saw')}
-      </div>
-    `;
-  },
-
-  openPrimaryBookModal() {
-    let bookSaw = (Store.state.saw || []).find(x => x && x.isBookTracker);
-    if (!bookSaw) {
-      bookSaw = (Store.state.saw || []).find(x => x && /(książk|ksiazk)/i.test(String(x.title || '')));
-    }
-    if (!bookSaw) {
-      const today = this.today();
-      bookSaw = {
-        id: 's_book_' + Date.now(),
-        title: '📚 Książka',
-        roleId: 'r2',
-        q: 2,
-        isBookTracker: true,
-        book: { bookId: 'bk_' + Date.now(), bookTitle: '', totalPages: 0, targetDays: 7, planStartDate: today, baseReadPages: 0, dailyLog: {}, dailyLogStamps: {}, updatedAt: Date.now() },
-        activeDays: [0, 1, 2, 3, 4, 5, 6],
-        doneDays: [],
-        spawnedDates: [],
-        dismissedDays: [],
-        startDate: today,
-        createdAt: Date.now()
-      };
-      Store.state.saw.unshift(bookSaw);
-      this.processDueReminders();
-      this.save();
-    } else {
-      bookSaw.isBookTracker = true;
-    }
-    this.openBookSetupModal(bookSaw.id);
-  },
-
-  openBookSetupModal(sawId) {
+  openBookModal(bookId = null) {
     const root = document.getElementById('modalRoot');
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    if (!root || !s) return;
-
+    if (!root) return;
     const today = this.today();
-    const st = this.getBookStats(s, today);
-    const modalStartDate = st.totalPages > 0 ? st.planStartDate : today;
-    this._bookModalDays = (Array.isArray(s.activeDays) && s.activeDays.length) ? [...s.activeDays] : [0, 1, 2, 3, 4, 5, 6];
-    const days = ['Pn','Wt','Śr','Cz','Pt','Sb','Nd'];
+    const existing = bookId ? (Store.state.books || []).find(b => b && b.id === bookId) : null;
 
     root.innerHTML = `
       <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
-        <div class="modal" style="max-width:540px;">
+        <div class="modal" style="max-width:480px;">
           <div class="modal-header">
-            <div>
-              <h3 style="font-size:1.1rem; font-weight:800;">📚 Spersonalizowany Plan Czytania Książki</h3>
-              <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
-                System automatycznie wylicza dzienną normę stron i na bieżąco koryguje kolejne dni, gdy przeczytasz więcej lub mniej.
-              </p>
-            </div>
+            <h3 style="font-size:1.08rem; font-weight:800;">${existing ? '✏️ Edytuj książkę' : '📚 Dodaj nową książkę'}</h3>
             <button type="button" class="btn" onclick="App.closeModal()">✕</button>
           </div>
-
-          <form id="bookSetupForm" data-saw-id="${s.id}" onsubmit="event.preventDefault(); App.saveBookSetup('${s.id}', this);" style="display:flex; flex-direction:column; gap:12px;">
+          <form onsubmit="event.preventDefault(); App.saveBookModal(${existing ? `'${existing.id}'` : 'null'}, this);" style="display:flex; flex-direction:column; gap:12px;">
             <div>
-              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📖 Tytuł aktualnie czytanej książki:</label>
-              <input type="text" name="bookTitle" class="input-clean" style="font-weight:700;" value="${this.esc(st.bookTitle)}" placeholder="np. Najpierw Rzeczy Najważniejsze, Atomowe Nawyki..." autofocus oninput="App.refreshBookModalPreview()">
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📖 Tytuł książki:</label>
+              <input type="text" name="title" class="input-clean" style="font-weight:700;" value="${this.esc(existing ? existing.title : '')}" placeholder="np. Najpierw Rzeczy Najważniejsze, Atomowe Nawyki..." required autofocus>
             </div>
-
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
               <div>
-                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📄 Ile stron ma cała książka:</label>
-                <input type="number" name="totalPages" min="1" max="10000" class="input-clean" style="font-weight:800;" value="${st.totalPages > 0 ? st.totalPages : ''}" placeholder="np. 100" required oninput="App.refreshBookModalPreview()">
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📄 Liczba stron książki:</label>
+                <input type="number" name="totalPages" min="1" max="10000" class="input-clean" style="font-weight:800;" value="${existing ? existing.totalPages : ''}" placeholder="np. 250" required>
               </div>
               <div>
-                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🗓️ W ile dni chcesz ją przeczytać:</label>
-                <input type="number" name="targetDays" min="1" max="365" class="input-clean" style="font-weight:800;" value="${st.targetDays}" required oninput="App.refreshBookModalPreview()">
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🔖 Na której stronie jesteś:</label>
+                <input type="number" name="currentPage" min="0" max="10000" class="input-clean" style="font-weight:800;" value="${existing ? existing.currentPage : 0}">
               </div>
             </div>
-
-            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
-              <span style="font-size:0.71rem; color:var(--text-muted); font-weight:700;">Szybki wybór czasu:</span>
-              <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.setBookModalPresetDays(7)">7 dni (tydzień)</button>
-              <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.setBookModalPresetDays(14)">14 dni (2 tyg.)</button>
-              <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.setBookModalPresetDays(21)">21 dni (3 tyg.)</button>
-              <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.setBookModalPresetDays(30)">30 dni (miesiąc)</button>
-            </div>
-
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end;">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
               <div>
-                <label style="font-size:0.73rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🔖 Strony przeczytane wcześniej (przed planem):</label>
-                <input type="number" name="baseReadPages" min="0" max="10000" class="input-clean" style="font-weight:700;" value="${st.baseRead}" oninput="App.refreshBookModalPreview()">
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📅 Data rozpoczęcia:</label>
+                <input type="date" name="startedAt" class="input-clean" style="font-weight:600;" value="${this.esc(existing ? existing.startedAt : today)}" required>
               </div>
-              <div style="display:flex; gap:6px; align-items:end;">
-                <div style="flex:1;">
-                  <label style="font-size:0.73rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📅 Data startu planu:</label>
-                  <input type="date" name="planStartDate" class="input-clean" style="font-weight:600;" value="${this.esc(modalStartDate)}" onchange="App.refreshBookModalPreview()">
-                </div>
-                <button type="button" class="btn" style="padding:8px 9px; font-size:0.72rem;" onclick="document.querySelector('#bookSetupForm [name=planStartDate]').value='${today}'; App.refreshBookModalPreview();">Od dziś</button>
-              </div>
-            </div>
-
-            ${st.logEntries.length ? `
               <div>
-                <label style="font-size:0.73rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📝 Zapisane dzienne wpisy czytania:</label>
-                <div class="book-log-chips">
-                  ${st.logEntries.map(e => `
-                    <span class="book-log-chip">
-                      <span>📅 ${this.esc(e.date)}: <strong>${e.pages} str.</strong></span>
-                      <button type="button" class="book-log-chip-btn" onclick="App.deleteBookLogEntry('${s.id}', '${e.date}')" title="Usuń ten wpis">✕</button>
-                    </span>
-                  `).join('')}
-                </div>
-              </div>
-            ` : ''}
-
-            <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; flex-wrap:wrap; gap:6px;">
-                <label style="font-size:0.73rem; font-weight:700; color:var(--text-muted);">📆 Dni tygodnia przypomnienia w Umysł & Studia:</label>
-                <button type="button" class="btn" style="padding:2px 8px; font-size:0.7rem;" onclick="App.setBookModalAllDays()">Codziennie (Pn–Nd)</button>
-              </div>
-              <div class="week-dots" id="bookModalDaysWrap" style="gap:6px;">
-                ${days.map((dLabel, dIdx) => `
-                  <button type="button" class="dot-btn ${this._bookModalDays.includes(dIdx) ? 'done' : ''}" style="width:34px; height:34px; font-size:0.78rem;" onclick="App.toggleBookModalDay(${dIdx})">${dLabel}</button>
-                `).join('')}
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🏁 Data zakończenia (opcjonalnie):</label>
+                <input type="date" name="finishedAt" class="input-clean" style="font-weight:600;" value="${this.esc(existing && existing.finishedAt ? existing.finishedAt : '')}">
               </div>
             </div>
-
-            <div id="bookModalLivePreview" class="book-norm-badge" style="padding:10px 12px; flex-direction:column; align-items:flex-start;"></div>
-
-            <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap; padding-top:4px;">
-              ${st.totalPages > 0 ? `
-                <button type="button" class="btn" style="font-size:0.75rem; color:var(--crimson);" onclick="App.resetForNewBook('${s.id}')">🔄 Nowa książka (wyzeruj)</button>
-              ` : `<span></span>`}
-              <div style="display:flex; gap:8px; margin-left:auto;">
-                <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
-                <button type="submit" class="btn btn-primary" style="padding:9px 18px;">✓ Zapisz plan książki</button>
-              </div>
+            <p style="font-size:0.72rem; color:var(--text-muted); margin:0;">
+              💡 Gdy wpiszesz numer ostatniej strony książki, system automatycznie oznaczy ją jako przeczytaną i policzy łączną liczbę dni czytania.
+            </p>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
+              <button type="submit" class="btn btn-primary">✓ Zapisz książkę</button>
             </div>
           </form>
         </div>
       </div>
     `;
-
-    this.refreshBookModalPreview();
   },
 
-  setBookModalPresetDays(n) {
-    const form = document.getElementById('bookSetupForm');
-    if (!form) return;
-    form.targetDays.value = String(n);
-    this.refreshBookModalPreview();
-  },
-
-  setBookModalAllDays() {
-    this._bookModalDays = [0, 1, 2, 3, 4, 5, 6];
-    this.rerenderBookModalDays();
-    this.refreshBookModalPreview();
-  },
-
-  toggleBookModalDay(idx) {
-    const i = this._bookModalDays.indexOf(idx);
-    if (i >= 0) {
-      if (this._bookModalDays.length <= 1) return; // Zostaw min. 1 dzień czytania
-      this._bookModalDays.splice(i, 1);
-    } else {
-      this._bookModalDays.push(idx);
-    }
-    this._bookModalDays.sort((a, b) => a - b);
-    this.rerenderBookModalDays();
-    this.refreshBookModalPreview();
-  },
-
-  rerenderBookModalDays() {
-    const days = ['Pn','Wt','Śr','Cz','Pt','Sb','Nd'];
-    const wrap = document.getElementById('bookModalDaysWrap');
-    if (!wrap) return;
-    wrap.innerHTML = days.map((dLabel, dIdx) => `
-      <button type="button" class="dot-btn ${this._bookModalDays.includes(dIdx) ? 'done' : ''}" style="width:34px; height:34px; font-size:0.78rem;" onclick="App.toggleBookModalDay(${dIdx})">${dLabel}</button>
-    `).join('');
-  },
-
-  refreshBookModalPreview() {
-    const form = document.getElementById('bookSetupForm');
-    const preview = document.getElementById('bookModalLivePreview');
-    if (!form || !preview) return;
+  addOrUpdateBook(bookId, data) {
+    if (!Array.isArray(Store.state.books)) Store.state.books = [];
     const today = this.today();
-    const sawId = form.dataset.sawId;
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    const existingLog = (s && s.book && s.book.dailyLog) ? s.book.dailyLog : {};
-
-    const totalPages = Math.max(0, parseInt(form.totalPages.value, 10) || 0);
-    const targetDays = Math.max(1, parseInt(form.targetDays.value, 10) || 7);
-    const planStartDate = form.planStartDate.value || today;
-    const baseReadPages = Math.max(0, parseInt(form.baseReadPages.value, 10) || 0);
-
-    if (!totalPages) {
-      preview.innerHTML = 'Wpisz łączną liczbę stron książki powyżej, aby zobaczyć wyliczenie dziennej normy.';
-      return;
-    }
-
-    const tempBook = {
-      bookTitle: form.bookTitle.value.trim(),
-      totalPages,
-      targetDays,
-      planStartDate,
-      baseReadPages,
-      dailyLog: existingLog
-    };
-    const st = this.getBookStats(null, today, tempBook);
-
-    if (st.remainingNow <= 0) {
-      preview.innerHTML = `🎉 Wszystkie strony (${totalPages}/${totalPages}) oznaczone jako przeczytane!`;
-      return;
-    }
-
-    if (st.hasEntryToday) {
-      preview.innerHTML = `
-        <div>✅ Zapisano na dziś (${today}): <strong>${st.readToday} str.</strong> · Pozostało: <strong>${st.remainingNow} z ${st.totalPages} str.</strong></div>
-        ${st.daysAfterToday > 0
-          ? `<div style="margin-top:3px;">⏭️ Na pozostałe <strong>${st.daysAfterToday} dni</strong> (do ${st.targetEndDate}): <strong>${this.esc(st.scheduleAfterTodayLabel)}</strong></div>`
-          : `<div style="margin-top:3px;">📅 Koniec planu dzisiaj — pozostało: <strong>${st.remainingNow} str.</strong></div>`}
-      `;
-    } else {
-      preview.innerHTML = `
-        <div>🎯 Dzisiaj do przeczytania: <strong>${st.todayQuota} str.</strong> (pozostało ${st.remainingNow} z ${st.totalPages} str.)</div>
-        <div style="margin-top:2px; font-weight:600;">📅 Na ${st.daysFromToday} dni (do ${st.targetEndDate}): <strong>${this.esc(st.scheduleFromTodayLabel)}</strong></div>
-      `;
-    }
-  },
-
-  resetForNewBook(sawId) {
-    if (!confirm('Czy na pewno chcesz wyzerować postęp i rozpocząć nową książkę od 0 stron?')) return;
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    if (!s) return;
-    const today = this.today();
-    s.book = {
-      bookId: 'bk_' + Date.now(),
-      bookTitle: '',
-      totalPages: 0,
-      targetDays: 7,
-      planStartDate: today,
-      baseReadPages: 0,
-      dailyLog: {},
-      dailyLogStamps: {},
-      updatedAt: Date.now()
-    };
-    this.save();
-    this.renderAll();
-    this.openBookSetupModal(sawId);
-  },
-
-  saveBookSetup(sawId, form) {
-    const s = (Store.state.saw || []).find(x => x.id === sawId);
-    if (!s || !form) return;
-    const today = this.today();
-    const bookTitle = form.bookTitle.value.trim();
-    const totalPages = Math.max(1, parseInt(form.totalPages.value, 10) || 0);
-    if (!totalPages) {
-      alert('Podaj liczbę stron książki (większą od 0).');
-      return;
-    }
-    const targetDays = Math.max(1, parseInt(form.targetDays.value, 10) || 7);
-    const planStartDate = form.planStartDate.value || today;
-    const baseReadPages = Math.min(totalPages, Math.max(0, parseInt(form.baseReadPages.value, 10) || 0));
-
-    const prevBook = (s.book && typeof s.book === 'object') ? s.book : {};
-    const isSameBook = (prevBook.bookTitle === bookTitle || !prevBook.bookTitle) && (prevBook.totalPages === totalPages || !prevBook.totalPages) && prevBook.bookId;
-    const nextLog = isSameBook && prevBook.dailyLog ? { ...prevBook.dailyLog } : {};
-    const nextStamps = isSameBook && prevBook.dailyLogStamps ? { ...prevBook.dailyLogStamps } : {};
+    const title = String(data.title || '').trim();
+    if (!title) return null;
+    const totalPages = Math.max(1, parseInt(data.totalPages, 10) || 1);
+    const currentPage = Math.min(totalPages, Math.max(0, parseInt(data.currentPage, 10) || 0));
+    const startedAt = /^\d{4}-\d{2}-\d{2}$/.test(String(data.startedAt || '')) ? String(data.startedAt) : today;
+    const rawFinished = /^\d{4}-\d{2}-\d{2}$/.test(String(data.finishedAt || '')) ? String(data.finishedAt) : '';
+    const isFinished = currentPage >= totalPages || Boolean(rawFinished);
+    const finishedAt = isFinished ? (rawFinished || today) : '';
     const now = Date.now();
 
-    s.isBookTracker = true;
-    s.freq = 'weekdays';
-    s.activeDays = [...this._bookModalDays];
-    if (!s.roleId) s.roleId = 'r2';
-    s.book = {
-      bookId: isSameBook ? prevBook.bookId : ('bk_' + now),
-      bookTitle,
-      totalPages,
-      targetDays,
-      planStartDate,
-      baseReadPages,
-      dailyLog: nextLog,
-      dailyLogStamps: nextStamps,
-      updatedAt: now
-    };
+    let target = bookId ? Store.state.books.find(b => b && b.id === bookId) : null;
+    if (target) {
+      target.title = title;
+      target.totalPages = totalPages;
+      target.currentPage = isFinished ? totalPages : currentPage;
+      target.startedAt = startedAt;
+      target.finishedAt = finishedAt;
+      target.status = isFinished ? 'finished' : 'reading';
+      target.updatedAt = now;
+    } else {
+      target = {
+        id: 'bk_' + now,
+        title,
+        totalPages,
+        currentPage: isFinished ? totalPages : currentPage,
+        startedAt,
+        finishedAt,
+        status: isFinished ? 'finished' : 'reading',
+        createdAt: now,
+        updatedAt: now
+      };
+      Store.state.books.unshift(target);
+    }
 
+    // Zaktualizuj aktywne zadanie książkowe na Matrycy, jeśli istnieje
+    const activeReading = this.getActiveReadingBook();
+    (Store.state.tasks || []).forEach(t => {
+      if (t && t.isBookTask && activeReading) {
+        t.bookId = activeReading.id;
+        t.title = `📚 Książka: „${activeReading.title}”`;
+      }
+    });
+
+    return target;
+  },
+
+  saveBookModal(bookId, form) {
+    if (!form) return;
+    const saved = this.addOrUpdateBook(bookId, {
+      title: form.title?.value,
+      totalPages: form.totalPages?.value,
+      currentPage: form.currentPage?.value,
+      startedAt: form.startedAt?.value,
+      finishedAt: form.finishedAt?.value
+    });
+    if (!saved) return;
     this.processDueReminders();
     this.save();
     this.closeModal();
     this.renderAll();
+  },
+
+  deleteBook(bookId) {
+    const bk = (Store.state.books || []).find(b => b && b.id === bookId);
+    const label = bk ? `„${bk.title}”` : 'tę książkę';
+    if (!confirm(`Czy na pewno chcesz usunąć książkę ${label} z historii czytania?`)) return;
+    Store.state.books = (Store.state.books || []).filter(b => b && b.id !== bookId);
+    const nextReading = this.getActiveReadingBook();
+    if (!nextReading) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
+    } else {
+      (Store.state.tasks || []).forEach(t => {
+        if (t && t.isBookTask && t.bookId === bookId) {
+          t.bookId = nextReading.id;
+          t.title = `📚 Książka: „${nextReading.title}”`;
+        }
+      });
+    }
+    this.save();
+    this.renderAll();
+  },
+
+  renderBooks() {
+    const root = document.getElementById('booksModuleRoot');
+    if (!root) return;
+
+    const today = this.today();
+    const books = Store.state.books || [];
+    const activeBook = this.getActiveReadingBook();
+    const finishedCount = books.filter(b => b && (b.status === 'finished' || b.currentPage >= b.totalPages)).length;
+    const bc = Store.state.booksConfig || { enabled: true, activeDays: [0, 1, 2, 3, 4, 5, 6], q: 2, roleId: 'r2' };
+    const actDays = Array.isArray(bc.activeDays) ? bc.activeDays : [0, 1, 2, 3, 4, 5, 6];
+    const dowShort = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
+    const isOnMatrix = (Store.state.tasks || []).some(t => t && t.isBookTask);
+
+    const sortedBooks = [...books].sort((a, b) => {
+      const aFin = a.status === 'finished' ? 1 : 0;
+      const bFin = b.status === 'finished' ? 1 : 0;
+      if (aFin !== bFin) return aFin - bFin;
+      const dA = a.finishedAt || a.startedAt || '';
+      const dB = b.finishedAt || b.startedAt || '';
+      if (dA !== dB) return dB.localeCompare(dA);
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+    const activeSt = activeBook ? this.getBookProgress(activeBook, today) : null;
+
+    root.innerHTML = `
+      <!-- 1. AKTUALNA KSIĄŻKA I USTAWIENIA PRZYPOMNIENIA -->
+      <div class="section-box" style="margin-bottom:20px;">
+        <div class="section-head">
+          <div>
+            <h2>📚 Książki — Czytanie i Postęp</h2>
+            <p style="font-size:0.8rem; color:var(--text-muted);">
+              Wpisuj numer strony, na której aktualnie jesteś — system sam obliczy postęp, pozostałe strony oraz czas czytania od początku do ostatniej strony.
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" onclick="App.openBookModal(null)">+ Dodaj książkę</button>
+          </div>
+        </div>
+
+        ${activeBook && activeSt ? `
+          <div style="background:var(--surface-alt); border:1.5px solid var(--accent); border-radius:var(--radius-md); padding:14px 16px; margin-bottom:14px; display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div>
+                <div style="font-size:0.98rem; font-weight:800;">📖 ${this.esc(activeBook.title)}</div>
+                <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">
+                  Rozpoczęta: <strong>${this.esc(activeSt.startedAt)}</strong> · dzień <strong>${activeSt.totalDays}</strong>
+                </div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                ${!isOnMatrix && bc.enabled !== false ? `<button type="button" class="btn" style="padding:4px 10px; font-size:0.73rem;" onclick="App.spawnBookTaskNow()">+ Wrzuć na Matrycę</button>` : ''}
+                <button type="button" class="btn" style="padding:4px 10px; font-size:0.73rem;" onclick="App.openBookModal('${activeBook.id}')">✏️ Edytuj</button>
+              </div>
+            </div>
+
+            <div class="book-compact-top">
+              <span style="font-size:0.8rem; font-weight:800; white-space:nowrap;">${activeSt.currentPage} / ${activeSt.totalPages} str. (${activeSt.pct}%)</span>
+              <div class="book-progress-track">
+                <div class="book-progress-fill" style="width:${activeSt.pct}%;"></div>
+              </div>
+              <span style="font-size:0.76rem; color:var(--text-muted); font-weight:700; white-space:nowrap;">zostało ${activeSt.remaining} str.</span>
+            </div>
+
+            <form onsubmit="event.preventDefault(); App.updateBookCurrentPage('${activeBook.id}', this.currentPage.value);" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <label style="font-size:0.78rem; font-weight:700; color:var(--text-muted);">Jestem teraz na stronie:</label>
+              <input type="number" name="currentPage" min="0" max="${activeSt.totalPages}" class="input-clean" style="width:92px; font-weight:800; text-align:center;" value="${activeSt.currentPage}" required>
+              <span style="font-size:0.78rem; color:var(--text-muted);">z ${activeSt.totalPages}</span>
+              <button type="submit" class="btn btn-primary" style="padding:6px 14px; font-size:0.78rem;">✓ Zapisz stronę</button>
+            </form>
+          </div>
+        ` : `
+          <div style="background:var(--surface-alt); border:1px dashed var(--border); border-radius:var(--radius-md); padding:16px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span style="font-size:0.82rem; color:var(--text-muted);">Aktualnie nie czytasz żadnej książki. Dodaj nową książkę, aby śledzić strony i czas czytania.</span>
+            <button type="button" class="btn btn-primary" onclick="App.openBookModal(null)">+ Rozpocznij nową książkę</button>
+          </div>
+        `}
+
+        <!-- Pasek konfiguracji przypomnienia na Matrycy -->
+        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md);">
+          <button type="button" class="btn ${bc.enabled !== false ? 'btn-primary' : ''}" style="padding:5px 11px; font-size:0.74rem;" onclick="App.toggleBooksReminderEnabled()">
+            ${bc.enabled !== false ? '🔔 Przypomnienie na Matrycy WŁ.' : '🔕 Przypomnienie wyłączone'}
+          </button>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted);">Dni:</span>
+            <div class="week-dots">
+              ${dowShort.map((lbl, idx) => `
+                <button type="button" class="dot-btn ${actDays.includes(idx) ? 'done' : ''}" onclick="App.toggleBookWeekday(${idx})">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:700;" onchange="App.setBooksQ(this.value)">
+              <option value="1" ${(bc.q || 2) === 1 ? 'selected' : ''}>🔥 Q1</option>
+              <option value="2" ${(bc.q || 2) === 2 ? 'selected' : ''}>💎 Q2</option>
+              <option value="3" ${(bc.q || 2) === 3 ? 'selected' : ''}>⚡ Q3</option>
+              <option value="4" ${(bc.q || 2) === 4 ? 'selected' : ''}>🗑️ Q4</option>
+            </select>
+            <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:600;" onchange="App.setBooksRole(this.value)">
+              ${Store.state.roles.map(r => `<option value="${r.id}" ${bc.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. HISTORIA PRZECZYTANYCH I CZYTANYCH KSIĄŻEK (JEDNA PO DRUGIEJ + ŁĄCZNA LICZBA DNI) -->
+      <div class="section-box">
+        <div class="section-head">
+          <div>
+            <h2>📖 Historia książek (${books.length})</h2>
+            <p style="font-size:0.8rem; color:var(--text-muted);">
+              Przeczytane w całości: <strong>${finishedCount}</strong> · Lista wszystkich książek wraz z okresem czytania i łączną liczbą dni od dodania do ostatniej strony.
+            </p>
+          </div>
+        </div>
+
+        ${sortedBooks.length ? `
+          <div class="books-history-list">
+            ${sortedBooks.map(bk => {
+              const st = this.getBookProgress(bk, today);
+              const daysWord = st.totalDays === 1 ? 'dzień' : 'dni';
+              const dateRange = st.isFinished
+                ? `${st.startedAt} → ${st.finishedAt}`
+                : `od ${st.startedAt} (w trakcie)`;
+              return `
+                <div class="book-history-row ${st.isFinished ? 'is-finished' : 'is-reading'}">
+                  <div style="display:flex; flex-direction:column; gap:3px; min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <strong style="font-size:0.9rem;">${st.isFinished ? '✅' : '📖'} ${this.esc(bk.title)}</strong>
+                      <span class="book-days-pill">⏱️ ${st.totalDays} ${daysWord}</span>
+                    </div>
+                    <div style="font-size:0.75rem; color:var(--text-muted); display:flex; gap:12px; flex-wrap:wrap;">
+                      <span>📅 ${this.esc(dateRange)}</span>
+                      <span>📄 ${st.currentPage} / ${st.totalPages} str. (${st.pct}%)${st.isFinished ? '' : ` · zostało ${st.remaining} str.`}</span>
+                    </div>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                    <button type="button" class="btn" style="padding:4px 9px; font-size:0.73rem;" onclick="App.openBookModal('${bk.id}')">✏️ Edytuj</button>
+                    <button type="button" class="btn" style="padding:4px 8px; font-size:0.73rem;" onclick="App.deleteBook('${bk.id}')" title="Usuń książkę">✕</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div style="font-size:0.82rem; color:var(--text-dim); padding:12px 0;">
+            Brak książek na liście. Kliknij „+ Dodaj książkę”, aby rozpocząć śledzenie pierwszej lektury.
+          </div>
+        `}
+      </div>
+    `;
   },
 
   /* ---- SZYBKI NOTATNIK (BRUDNOPIS W GŁÓWNYM WIDOKU Z POGRUBIANIEM) ---- */
@@ -4650,6 +4645,25 @@ const App = {
     this.touchMealsConfigStamp();
     if (!mc.enabled) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isShoppingTask);
+    }
+
+    if (item.isBookTask) {
+      const targetBookDate = item.bookDate || item.scheduledDate || today;
+      restoredTask.isBookTask = true;
+      restoredTask.bookId = item.bookId || (this.getActiveReadingBook()?.id || null);
+      restoredTask.bookDate = targetBookDate;
+      restoredTask.restoredFromArchive = true;
+      restoredTask.restoredDoneDay = doneDayStr;
+      if (Store.state.booksConfig) {
+        const bc = Store.state.booksConfig;
+        if (Array.isArray(bc.doneBookDates)) {
+          bc.doneBookDates = bc.doneBookDates.filter(d => d !== targetBookDate && d !== doneDayStr);
+        }
+        if (Array.isArray(bc.dismissedBookDates)) {
+          bc.dismissedBookDates = bc.dismissedBookDates.filter(d => d !== targetBookDate && d !== doneDayStr);
+        }
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
     } else {
       this.processDueReminders();
     }
@@ -5207,6 +5221,7 @@ const App = {
     this.renderRollingWeek();
     this.renderCalendar();
     this.renderMeals();
+    this.renderBooks();
     this.renderSaw();
     this.renderGoals();
     this.renderMind();
