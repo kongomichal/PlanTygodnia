@@ -70,6 +70,8 @@ function createSandbox() {
     isNaN,
     setTimeout: () => 1,
     clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
     confirm: () => true,
     alert: () => {},
     prompt: () => null,
@@ -94,7 +96,13 @@ function createSandbox() {
           id === 'mealsModuleRoot' ||
           id === 'matrixGrid' ||
           id === 'horizonBtn5' ||
-          id === 'horizonBtn7'
+          id === 'horizonBtn7' ||
+          id === 'welcomeOverlay' ||
+          id === 'welcomeAffirmation' ||
+          id === 'welcomeQuote' ||
+          id === 'welcomeConfirmBtn' ||
+          id === 'welcomeTimerBarFill' ||
+          id === 'welcomeTimerHint'
         ) {
           if (!elements.has(id)) elements.set(id, makeEl(id));
           return elements.get(id);
@@ -584,6 +592,57 @@ test('Przywrócenie odklikanego przypomnienia kalendarzowego z Archiwum przeżyw
   const merged = ctx.Store.merge(ctx.Store.state, cloudAfterDone);
   assert.strictEqual(merged.reminders[0].done, false, 'Przywrócone przypomnienie powinno mieć done=false');
   assert.ok(merged.tasks.some(t => t.remId === 'c_res1'), 'Przywrócone przypomnienie powinno pozostać aktywne po merge');
+});
+
+// 17. Ekran powitalny: tylko Afirmacja i Cytat, brak przycisku X, stoper 30s i reset raz dziennie o 4:00
+test('Ekran powitalny pokazuje wyłącznie Afirmację i Cytat, blokuje zamknięcie przez 30s i resetuje się o 4:00', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const welcomeSection = html.slice(html.indexOf('id="welcomeOverlay"'), html.indexOf('<!-- GŁÓWNY PASEK NAWIGACYJNY -->'));
+  assert.ok(!welcomeSection.includes('Zamknij ✕'), 'Przycisk Zamknij ✕ nie został usunięty z ekranu powitalnego');
+  assert.ok(!welcomeSection.includes('habits-simple-grid'), 'Sekcja 7 Nawyków nie została usunięta z ekranu powitalnego');
+  assert.ok(!welcomeSection.includes('welcomeRulesList'), 'Sekcja Zasad nie została usunięta z ekranu powitalnego');
+  assert.ok(!welcomeSection.includes('if(event.target===this)'), 'Zamknięcie przez kliknięcie tła nie zostało wyłączone');
+  assert.ok(welcomeSection.includes('id="welcomeAffirmation"'), 'Brak pola afirmacji');
+  assert.ok(welcomeSection.includes('id="welcomeQuote"'), 'Brak pola cytatu');
+  assert.ok(welcomeSection.includes('id="welcomeConfirmBtn"'), 'Brak przycisku potwierdzenia ze stoperem');
+
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  // Weryfikacja resetu doby o 04:00
+  const before4 = ctx.App.getCompassDayKey(new Date(2026, 11, 4, 3, 59, 0));
+  const at4 = ctx.App.getCompassDayKey(new Date(2026, 11, 4, 4, 0, 0));
+  const morningPrev = ctx.App.getCompassDayKey(new Date(2026, 11, 3, 8, 30, 0));
+  assert.strictEqual(before4, morningPrev, '03:59 powinno wciąż należeć do poprzedniego dnia');
+  assert.strictEqual(at4, '2026-12-04', '04:00 powinno zaczynać nowy dzień');
+
+  // Otwarcie i blokada przez 30 sekund
+  ctx.App.openWelcome(false);
+  assert.strictEqual(ctx.App._welcomeSecondsLeft, 30);
+  assert.strictEqual(ctx.App.closeWelcome(), false, 'Ekran nie może się zamknąć przed upływem 30 s');
+  assert.strictEqual(ctx._elements.get('welcomeConfirmBtn').disabled, true);
+
+  // Po upływie 30 s zamknięcie działa i zapisuje dzień (już się nie pokaże tego dnia)
+  ctx.App._welcomeSecondsLeft = 0;
+  ctx.App.updateWelcomeTimerUI();
+  assert.strictEqual(ctx._elements.get('welcomeConfirmBtn').disabled, false);
+  assert.strictEqual(ctx.App.closeWelcome(), true, 'Ekran powinien zamknąć się po 30 s');
+  assert.strictEqual(ctx.App.shouldShowDailyWelcome(), false, 'Po odklikaniu ekran nie powinien pojawiać się ponownie tego samego dnia');
+
+  // Następnego dnia o 04:00 ekran powinien znów się wyświetlić
+  const nextMorning = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  nextMorning.setHours(4, 1, 0, 0);
+  assert.strictEqual(ctx.App.shouldShowDailyWelcome(nextMorning), true, 'Po 04:00 następnego dnia ekran powinien się zresetować');
+
+  // Synchronizacja welcomeAckDay w Store.merge
+  const other = ctx.Seed.build();
+  delete other._isSeedOnly;
+  other.welcomeAckDay = '';
+  const merged = ctx.Store.merge(other, ctx.Store.state);
+  assert.strictEqual(merged.welcomeAckDay, ctx.App.getCompassDayKey());
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

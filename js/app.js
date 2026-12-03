@@ -30,12 +30,9 @@ const App = {
     });
     this.renderWelcome();
 
-    // Na komputerze pokaż ekran 7 Nawyków raz na sesję; na telefonie od razu przejdź do zadań
-    const isMobile = window.innerWidth <= 768;
-    let seenToday = false;
-    try { seenToday = sessionStorage.getItem('kompas_welcome_seen') === '1'; } catch (e) {}
-    if (!isMobile && !seenToday) {
-      this.openWelcome();
+    // Ekran powitalny (Afirmacja + Cytat ze stoperem 30s) wyłącznie raz dziennie — reset każdego dnia o 4:00
+    if (this.shouldShowDailyWelcome()) {
+      this.openWelcome(false);
     }
 
     this.renderAll();
@@ -78,25 +75,137 @@ const App = {
     }
   },
 
-  /* ---- EKRAN POWITALNY ---- */
-  renderWelcome() {
+  /* ---- EKRAN POWITALNY: AFIRMACJA + CYTAT (STOPER 30S, RAZ DZIENNIE Z RESETEM O 4:00) ---- */
+  WELCOME_LOCK_SECONDS: 30,
+  _welcomeSecondsLeft: 0,
+  _welcomeTimer: null,
+  _welcomeIsManualOpen: false,
+
+  getCompassDayKey(nowDate = new Date()) {
+    const dt = (nowDate instanceof Date) ? nowDate : new Date(nowDate);
+    // Doba porannego ekranu resetuje się codziennie o 04:00 czasu lokalnego
+    const shifted = new Date(dt.getTime() - 4 * 60 * 60 * 1000);
+    return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, '0')}-${String(shifted.getDate()).padStart(2, '0')}`;
+  },
+
+  isWelcomeAcknowledgedForDay(dayKey = this.getCompassDayKey()) {
+    if (Store.state && Store.state.welcomeAckDay === dayKey) return true;
+    try {
+      if (localStorage.getItem('kompas_welcome_ack_day') === dayKey) return true;
+    } catch (e) {}
+    return false;
+  },
+
+  shouldShowDailyWelcome(nowDate = new Date()) {
+    const dayKey = this.getCompassDayKey(nowDate);
+    return !this.isWelcomeAcknowledgedForDay(dayKey);
+  },
+
+  getDailyQuoteText(dayKey = this.getCompassDayKey()) {
+    const list = Array.isArray(Store.state.quotes) ? Store.state.quotes : [];
+    if (!list.length) return 'Najważniejsze jest to, aby najważniejsze rzeczy pozostały najważniejsze. — S. Covey';
+    // Stabilny indeks dnia (zmienia się raz dziennie o 4:00)
+    let hash = 0;
+    for (let i = 0; i < dayKey.length; i++) {
+      hash = ((hash * 31) + dayKey.charCodeAt(i)) >>> 0;
+    }
+    const qItem = list[hash % list.length];
+    const txt = (typeof qItem === 'object' && qItem) ? qItem.text : qItem;
+    return String(txt || '').trim() || 'Najważniejsze jest to, aby najważniejsze rzeczy pozostały najważniejsze. — S. Covey';
+  },
+
+  renderWelcome(nowDate = new Date()) {
+    const dayKey = this.getCompassDayKey(nowDate);
     const firstAff = Store.state.affirmations?.[0];
     const affText = typeof firstAff === 'object' ? firstAff.text : firstAff;
     const affEl = document.getElementById('welcomeAffirmation');
     if (affEl) affEl.textContent = `„${affText || 'Działam spokojnie i skutecznie.'}”`;
 
-    const rulesEl = document.getElementById('welcomeRulesList');
-    if (rulesEl) {
-      rulesEl.innerHTML = (Store.state.rules || []).map(r => {
-        const txt = typeof r === 'object' ? r.text : r;
-        return `<li>${this.esc(txt)}</li>`;
-      }).join('');
+    const quoteEl = document.getElementById('welcomeQuote');
+    if (quoteEl) quoteEl.textContent = `„${this.getDailyQuoteText(dayKey)}”`;
+
+    // Jeśli w międzyczasie chmura potwierdziła, że dzień został już dziś odklikany na drugim urządzeniu, zamknij automatyczny overlay
+    if (!this._welcomeIsManualOpen && Store.state && Store.state.welcomeAckDay === dayKey) {
+      try { localStorage.setItem('kompas_welcome_ack_day', dayKey); } catch (e) {}
+      const ov = document.getElementById('welcomeOverlay');
+      if (ov && !ov.classList.contains('hidden')) {
+        this.closeWelcome(true);
+      }
     }
   },
-  openWelcome() { document.getElementById('welcomeOverlay').classList.remove('hidden'); },
-  closeWelcome() {
-    try { sessionStorage.setItem('kompas_welcome_seen', '1'); } catch (e) {}
-    document.getElementById('welcomeOverlay').classList.add('hidden');
+
+  updateWelcomeTimerUI() {
+    const btn = document.getElementById('welcomeConfirmBtn');
+    const bar = document.getElementById('welcomeTimerBarFill');
+    const hint = document.getElementById('welcomeTimerHint');
+    const total = this.WELCOME_LOCK_SECONDS;
+    const left = Math.max(0, this._welcomeSecondsLeft);
+    const pct = Math.min(100, Math.round(((total - left) / total) * 100));
+
+    if (bar && bar.style) {
+      bar.style.width = `${pct}%`;
+    }
+    if (btn) {
+      if (left > 0) {
+        btn.disabled = true;
+        btn.textContent = `⏱️ Poczekaj ${left} s...`;
+      } else {
+        btn.disabled = false;
+        btn.textContent = '✓ Przeczytałem — Przejdź do planu dnia →';
+      }
+    }
+    if (hint) {
+      hint.textContent = left > 0
+        ? `⏱️ Przeczytaj spokojnie afirmację i cytat (odblokowanie za ${left} s)`
+        : '✅ Gotowe — możesz przejść do swojego planu dnia.';
+    }
+  },
+
+  openWelcome(isManual = false) {
+    const ov = document.getElementById('welcomeOverlay');
+    if (!ov) return;
+    this._welcomeIsManualOpen = Boolean(isManual);
+    this.renderWelcome();
+    ov.classList.remove('hidden');
+
+    if (this._welcomeTimer) {
+      clearInterval(this._welcomeTimer);
+      this._welcomeTimer = null;
+    }
+    this._welcomeSecondsLeft = this.WELCOME_LOCK_SECONDS;
+    this.updateWelcomeTimerUI();
+
+    this._welcomeTimer = setInterval(() => {
+      this._welcomeSecondsLeft = Math.max(0, this._welcomeSecondsLeft - 1);
+      this.updateWelcomeTimerUI();
+      if (this._welcomeSecondsLeft <= 0 && this._welcomeTimer) {
+        clearInterval(this._welcomeTimer);
+        this._welcomeTimer = null;
+      }
+    }, 1000);
+  },
+
+  closeWelcome(force = false) {
+    if (!force && this._welcomeSecondsLeft > 0) {
+      return false;
+    }
+    if (this._welcomeTimer) {
+      clearInterval(this._welcomeTimer);
+      this._welcomeTimer = null;
+    }
+    this._welcomeSecondsLeft = 0;
+    this._welcomeIsManualOpen = false;
+
+    const dayKey = this.getCompassDayKey();
+    try { localStorage.setItem('kompas_welcome_ack_day', dayKey); } catch (e) {}
+    if (!force && Store.state && Store.state.welcomeAckDay !== dayKey) {
+      Store.state.welcomeAckDay = dayKey;
+      this.save();
+    }
+
+    const ov = document.getElementById('welcomeOverlay');
+    if (ov) ov.classList.add('hidden');
+    return true;
   },
 
   mobileQuarterlyGoalsOpen: false,
@@ -424,8 +533,8 @@ const App = {
               <span>📅 <strong>Pełny Kalendarz miesięczny</strong></span>
               <span>→</span>
             </button>
-            <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.openWelcome();">
-              <span>📜 <strong>7 Nawyków i Moje Zasady</strong></span>
+            <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.openWelcome(true);">
+              <span>✨ <strong>Poranna Afirmacja i Cytat</strong></span>
               <span>→</span>
             </button>
             <button type="button" class="mobile-menu-item" onclick="App.closeModal(); if(window.Sync) Sync.openAuthModal();">
@@ -5092,6 +5201,7 @@ const App = {
     }
     this.renderYearSelect();
     this.renderIcon();
+    this.renderWelcome();
     this.renderQuickPad();
     this.renderMatrix();
     this.renderRollingWeek();

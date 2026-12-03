@@ -52,6 +52,7 @@ const Seed = {
         2026: JSON.parse(JSON.stringify(this.DEFAULT_GOALS))
       },
       quickNote: '',
+      welcomeAckDay: '',
       horizonDays: 5,
       dishes: [],
       mealPlan: {},

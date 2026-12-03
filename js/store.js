@@ -232,6 +232,7 @@ const Store = {
     if (!Array.isArray(s.goalsArchive)) s.goalsArchive = [];
     if (!s.goals || typeof s.goals !== 'object') s.goals = def.goals;
     if (typeof s.quickNote !== 'string') s.quickNote = '';
+    if (typeof s.welcomeAckDay !== 'string') s.welcomeAckDay = '';
     delete s.quickNotePos;
     s.horizonDays = Number(s.horizonDays) === 7 ? 7 : 5;
 
@@ -654,6 +655,10 @@ const Store = {
     if (thb > tha) out.horizonDays = cb.horizonDays;
     else if (tha > thb) out.horizonDays = ca.horizonDays;
     else out.horizonDays = ca.horizonDays || cb.horizonDays || 5;
+
+    const waa = /^\d{4}-\d{2}-\d{2}$/.test(String(ca.welcomeAckDay || '')) ? String(ca.welcomeAckDay) : '';
+    const wab = /^\d{4}-\d{2}-\d{2}$/.test(String(cb.welcomeAckDay || '')) ? String(cb.welcomeAckDay) : '';
+    out.welcomeAckDay = waa >= wab ? waa : wab;
 
     // Scalanie planu posiłków per dzień i pora posiłku
     out.mealPlan = {};

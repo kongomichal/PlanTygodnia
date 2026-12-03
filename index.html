@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=17.2">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=17.2">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=17.2">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=17.2">
-  <link rel="manifest" href="manifest.webmanifest?v=17.2">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=17.3">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=17.3">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=17.3">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=17.3">
+  <link rel="manifest" href="manifest.webmanifest?v=17.3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=17.2">
+  <link rel="stylesheet" href="css/style.css?v=17.3">
 
   <script>
     (function () {
-      const APP_VERSION = '17.2';
+      const APP_VERSION = '17.3';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=17.2" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=17.3" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -274,58 +274,42 @@
   <!-- 2. GŁÓWNA APLIKACJA (1:1 JAK W DEMO) -->
   <div id="screenApp" class="app-layout">
 
-    <!-- EKRAN POWITALNY: 7 NAWYKÓW & MOJE ZASADY -->
-    <div id="welcomeOverlay" class="welcome-overlay hidden" onclick="if(event.target===this) App.closeWelcome()">
-      <div class="welcome-card">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <h2 style="font-size:1.25rem; font-weight:800;">🧭 Codzienny Kompas & 7 Nawyków</h2>
-            <p style="font-size:0.82rem; color:var(--text-muted);">Przeczytaj spokojnie przed rozpoczęciem dnia</p>
-          </div>
-          <button type="button" class="btn" onclick="App.closeWelcome()">Zamknij ✕</button>
+    <!-- EKRAN POWITALNY: AFIRMACJA I CYTAT (RAZ DZIENNIE, RESET O 4:00, STOPER 30S) -->
+    <div id="welcomeOverlay" class="welcome-overlay hidden">
+      <div class="welcome-card" style="max-width:620px;">
+        <div>
+          <h2 style="font-size:1.25rem; font-weight:800;">🧭 Poranny Kompas</h2>
+          <p style="font-size:0.82rem; color:var(--text-muted); margin-top:2px;">Przeczytaj spokojnie przed rozpoczęciem dnia</p>
         </div>
 
-        <!-- Afirmacja przewodnia -->
+        <!-- Afirmacja na dziś -->
         <div
-          style="background:var(--emerald-light); border:1px solid var(--emerald-border); padding:12px 16px; border-radius:var(--radius-md);">
-          <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; color:var(--emerald);">✨ Afirmacja na
-            dziś</div>
-          <div id="welcomeAffirmation" style="font-weight:700; font-size:0.92rem; margin-top:2px;"></div>
+          style="background:var(--emerald-light); border:1px solid var(--emerald-border); padding:16px 18px; border-radius:var(--radius-md);">
+          <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--emerald);">✨ Afirmacja na dziś</div>
+          <div id="welcomeAffirmation" style="font-weight:700; font-size:0.96rem; line-height:1.55; margin-top:6px;"></div>
         </div>
 
-        <!-- 7 Nawyków Coveya -->
-        <div class="habits-simple-grid">
-          <div class="habit-simple-item"><strong>1. Bądź proaktywny</strong><br><span
-              style="color:var(--text-muted);">Skupiam się na tym, na co mam wpływ.</span></div>
-          <div class="habit-simple-item"><strong>2. Zaczynaj z wizją końca</strong><br><span
-              style="color:var(--text-muted);">Działam w zgodzie z moimi Rolami i Celami.</span></div>
-          <div class="habit-simple-item"><strong>3. Rób najpierw to, co najważniejsze</strong><br><span
-              style="color:var(--text-muted);">Najpierw Głazy (Ćwiartka II), potem reszta.</span></div>
-          <div class="habit-simple-item"><strong>4. Myśl Wygrana-Wygrana</strong><br><span
-              style="color:var(--text-muted);">Szukam rozwiązań korzystnych dla obu stron.</span></div>
-          <div class="habit-simple-item"><strong>5. Najpierw zrozum, potem bądź zrozumiany</strong><br><span
-              style="color:var(--text-muted);">Uważnie słucham zanim odpowiem.</span></div>
-          <div class="habit-simple-item"><strong>6. Synergia</strong><br><span
-              style="color:var(--text-muted);">Współpraca daje więcej niż działanie samemu.</span></div>
-          <div class="habit-simple-item" style="grid-column:1 / -1; border-left-color:var(--emerald);">
-            <strong>7. Ostrzenie Piły (Odnowa)</strong> — Codziennie dbam o Ciało (spacer, ruch), Umysł (dziennik,
-            nauka), Ducha i Relacje.
-          </div>
-        </div>
-
-        <!-- Moje zasady -->
+        <!-- Cytat na dziś -->
         <div
-          style="background:var(--surface-alt); padding:14px 16px; border-radius:var(--radius-md); border:1px solid var(--border);">
-          <div style="font-size:0.78rem; font-weight:800; margin-bottom:6px;">📜 Moje osobiste zasady:</div>
-          <ul id="welcomeRulesList"
-            style="padding-left:18px; font-size:0.83rem; display:flex; flex-direction:column; gap:4px;"></ul>
+          style="background:var(--surface-alt); border:1px solid var(--border); border-left:3px solid var(--accent); padding:16px 18px; border-radius:var(--radius-md);">
+          <div style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--accent);">💭 Cytat na dziś</div>
+          <div id="welcomeQuote" style="font-weight:600; font-size:0.92rem; line-height:1.55; margin-top:6px; color:var(--text-main);"></div>
         </div>
 
-        <div style="display:flex; justify-content:flex-end;">
-          <button type="button" class="btn btn-primary" style="padding:10px 22px; font-size:0.9rem;"
-            onclick="App.closeWelcome()">
-            Przeczytałem — Przejdź do planu tygodnia →
-          </button>
+        <!-- Stoper 30 sekund + przycisk przejścia -->
+        <div class="welcome-timer-wrap">
+          <div class="welcome-timer-track">
+            <div id="welcomeTimerBarFill" class="welcome-timer-fill" style="width:0%;"></div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <span id="welcomeTimerHint" style="font-size:0.76rem; color:var(--text-muted); font-weight:600;">
+              ⏱️ Poświęć chwilę na uważne przeczytanie...
+            </span>
+            <button type="button" id="welcomeConfirmBtn" class="btn btn-primary" style="padding:10px 22px; font-size:0.9rem;"
+              onclick="App.closeWelcome()" disabled>
+              ⏱️ Poczekaj 30 s...
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -341,7 +325,7 @@
       </div>
 
       <div class="header-right">
-        <button class="btn desktop-only-btn" onclick="App.openWelcome()" title="Pokaż 7 Nawyków i Moje Zasady">📜 Zasady</button>
+        <button class="btn desktop-only-btn" onclick="App.openWelcome(true)" title="Pokaż Afirmację i Cytat na dziś">✨ Afirmacja</button>
         <button class="btn desktop-only-btn" onclick="App.exportJSON()" title="Zapisz wszystko do pliku JSON">💾 JSON</button>
         <button class="btn desktop-only-btn" onclick="App.toggleTheme()" id="btnThemeToggle">🌙</button>
         <button class="btn mobile-only-btn" onclick="App.openMobileMenu()" title="Ustawienia, Zasady, JSON, Synchronizacja">⚙️ Ustawienia</button>
@@ -687,14 +671,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=17.2"></script>
+  <script src="js/firebase-config.js?v=17.3"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=17.2"></script>
-  <script src="js/seed.js?v=17.2"></script>
-  <script src="js/sync.js?v=17.2"></script>
-  <script src="js/store.js?v=17.2"></script>
-  <script src="js/app.js?v=17.2"></script>
+  <script src="js/utils.js?v=17.3"></script>
+  <script src="js/seed.js?v=17.3"></script>
+  <script src="js/sync.js?v=17.3"></script>
+  <script src="js/store.js?v=17.3"></script>
+  <script src="js/app.js?v=17.3"></script>
 
   <script>
     window.handleAuthAction = async function (type) {
