@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=18.1">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=18.1">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=18.1">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=18.1">
-  <link rel="manifest" href="manifest.webmanifest?v=18.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=18.2">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=18.2">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=18.2">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=18.2">
+  <link rel="manifest" href="manifest.webmanifest?v=18.2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=18.1">
+  <link rel="stylesheet" href="css/style.css?v=18.2">
 
   <script>
     (function () {
-      const APP_VERSION = '18.1';
+      const APP_VERSION = '18.2';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=18.1" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=18.2" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -342,7 +342,7 @@
       <button type="button" class="tools-circle-btn tab-btn" data-tab="goals" onclick="App.switchTab('goals')" data-tip="Cele i podzadania" aria-label="Cele">🎯</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="mind" onclick="App.switchTab('mind')" data-tip="Myśli, cytaty i afirmacje" aria-label="Myśli i afirmacje">💭</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="archive" onclick="App.switchTab('archive')" data-tip="Archiwum wykonanych zadań" aria-label="Archiwum">🗄️</button>
-      <button type="button" class="tools-circle-btn" id="laterToolBtn" onclick="App.toggleLater()" data-tip="Na później (pomysły)" aria-label="Na później">
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="later" id="laterToolBtn" onclick="App.switchTab('later')" data-tip="Na później (pomysły)" aria-label="Na później">
         📥
         <span class="tools-badge-count" id="laterCount">0</span>
       </button>
@@ -638,38 +638,49 @@
         </div>
       </section>
 
-    </main>
-
-    <!-- BOCZNA SZUFLADA „NA PÓŹNIEJ” -->
-    <aside id="laterDrawer" class="drawer">
-      <div
-        style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:12px;">
-        <div>
-          <h3 style="font-size:0.95rem; font-weight:800;">📥 Na później</h3>
-          <span style="font-size:0.75rem; color:var(--text-muted);">Pomysły do przeprocesowania</span>
+      <!-- ==================== NARZĘDZIE: NA PÓŹNIEJ (PEŁNY, SZEROKI WIDOK JAK POZOSTAŁE KARTY) ==================== -->
+      <section id="view_later" class="tab-section" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
         </div>
-        <button class="btn" onclick="App.toggleLater()">✕</button>
-      </div>
+        <div class="section-box">
+          <div class="section-head">
+            <div>
+              <h2>📥 Na później — Pomysły i foldery</h2>
+              <p style="font-size:0.8rem; color:var(--text-muted);">
+                Miejsce na luźne pomysły do przeprocesowania później. Jednym kliknięciem możesz wrzucić pomysł prosto do Matrycy Eisenhowera (Q1–Q3) lub wybranej roli.
+              </p>
+            </div>
+          </div>
 
-      <!-- Foldery pomysłów (identyczny rozmiar, układ symetryczny + dymek dla długich nazw) -->
-      <div class="later-folders-section">
-        <form onsubmit="event.preventDefault(); App.addLaterFolder();"
-          style="display:flex; gap:6px; margin-bottom:8px;">
-          <input type="text" id="laterFolderInput" class="input-clean" placeholder="+ Nowy folder (nazwa)...">
-          <button type="submit" class="btn" title="Utwórz nowy folder">📁+</button>
-        </form>
-        <div id="laterFoldersGrid" class="later-folders-grid"></div>
-      </div>
+          <div class="later-page-layout">
+            <!-- Lewa kolumna: Foldery -->
+            <div class="later-page-sidebar">
+              <div style="font-size:0.75rem; font-weight:800; color:var(--text-muted); text-transform:uppercase; margin-bottom:8px;">📁 Foldery</div>
+              <form onsubmit="event.preventDefault(); App.addLaterFolder();" style="display:flex; gap:6px; margin-bottom:10px;">
+                <input type="text" id="laterFolderInput" class="input-clean" placeholder="+ Nowy folder...">
+                <button type="submit" class="btn" title="Utwórz nowy folder">📁+</button>
+              </form>
+              <div id="laterFoldersGrid" class="later-folders-grid later-folders-page"></div>
+            </div>
 
-      <input type="search" id="laterSearchInput" class="input-clean"
-        placeholder="🔍 Szukaj pomysłu we wszystkich folderach..." oninput="App.renderLater()">
+            <!-- Prawa kolumna: Wyszukiwanie, dodawanie i pełnowymiarowa lista pomysłów -->
+            <div class="later-page-main">
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;" class="later-controls-row">
+                <input type="search" id="laterSearchInput" class="input-clean"
+                  placeholder="🔍 Szukaj pomysłu we wszystkich folderach..." oninput="App.renderLater()">
+                <form onsubmit="event.preventDefault(); App.addLater();" style="display:flex; gap:6px;">
+                  <input type="text" id="laterInput" class="input-clean" placeholder="+ Wpisz pomysł na później...">
+                  <button type="submit" class="btn btn-primary" style="padding:0 16px;">+ Dodaj</button>
+                </form>
+              </div>
+              <div id="laterList" class="later-items-grid"></div>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      <form onsubmit="event.preventDefault(); App.addLater();" style="display:flex; gap:6px;">
-        <input type="text" id="laterInput" class="input-clean" placeholder="+ Wpisz pomysł na później...">
-        <button type="submit" class="btn btn-primary">+</button>
-      </form>
-      <div id="laterList" style="display:flex; flex-direction:column; gap:8px; overflow-y:auto; flex:1;"></div>
-    </aside>
+    </main>
 
   </div>
 
@@ -679,14 +690,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=18.1"></script>
+  <script src="js/firebase-config.js?v=18.2"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=18.1"></script>
-  <script src="js/seed.js?v=18.1"></script>
-  <script src="js/sync.js?v=18.1"></script>
-  <script src="js/store.js?v=18.1"></script>
-  <script src="js/app.js?v=18.1"></script>
+  <script src="js/utils.js?v=18.2"></script>
+  <script src="js/seed.js?v=18.2"></script>
+  <script src="js/sync.js?v=18.2"></script>
+  <script src="js/store.js?v=18.2"></script>
+  <script src="js/app.js?v=18.2"></script>
 
   <script>
     window.handleAuthAction = async function (type) {

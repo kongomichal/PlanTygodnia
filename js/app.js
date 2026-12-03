@@ -572,6 +572,7 @@ const App = {
     if (target === 'calendar') this.renderCalendar();
     else if (target === 'meals') this.renderMeals();
     else if (target === 'books') this.renderBooks();
+    else if (target === 'later') this.renderLater();
     else if (target === 'matrix') {
       this.renderMatrix();
       this.renderRollingWeek();
@@ -3281,7 +3282,9 @@ const App = {
   /* ---- SZUFLADA „NA PÓŹNIEJ” Z FOLDERAMI ---- */
   activeLaterFolderId: 'general',
 
-  toggleLater() { document.getElementById('laterDrawer').classList.toggle('open'); },
+  toggleLater() {
+    this.switchTab(this.activeTab === 'later' ? 'matrix' : 'later');
+  },
 
   selectLaterFolder(folderId) {
     this.activeLaterFolderId = folderId || 'general';

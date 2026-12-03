@@ -376,7 +376,8 @@ test('Układ v18.0: pasek boczny #tools-right-sidebar (w tym books 📚), brak 4
   assert.ok(!html.includes('id="view_plan"'), 'Widok 4 filarów (#view_plan) nie został usunięty');
   assert.ok(!html.includes('id="rolesGrid"'), 'Siatka 4 filarów (#rolesGrid) nie została usunięta');
   assert.ok(!html.includes('Konfiguruj Książkę'), 'Stary przycisk Konfiguruj Książkę nie został usunięty z Ostrzenia Piły');
-  ['matrix', 'calendar', 'meals', 'books', 'saw', 'goals', 'mind', 'archive'].forEach(tab => {
+  assert.ok(!html.includes('id="laterDrawer"'), 'Stara wąska szuflada #laterDrawer nie została zamieniona na pełny widok #view_later');
+  ['matrix', 'calendar', 'meals', 'books', 'saw', 'goals', 'mind', 'archive', 'later'].forEach(tab => {
     assert.ok(html.includes(`data-tab="${tab}"`), `Brak ikonki narzędzia data-tab="${tab}" w pasku bocznym`);
     assert.ok(html.includes(`id="view_${tab}"`), `Brak sekcji widoku #view_${tab}`);
   });
