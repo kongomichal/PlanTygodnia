@@ -396,6 +396,36 @@ test('Przesuwany widok tygodniowy pod Matrycą przesuwa okno dni po każdym mini
   assert.strictEqual(weekCols[6].date, '2026-12-07');
 });
 
+// 12b. Kalendarz tygodniowy pokazuje wyłącznie zadania wprowadzone do Kalendarza
+test('Kalendarz tygodniowy (renderRollingWeek) wyświetla wyłącznie zadania z Kalendarza, bez zwykłych zadań Matrycy i Ostrzenia Piły', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.horizonDays = 5;
+  st.tasks = [
+    { id: 't_matrix_only', title: 'Zadanie tylko z Matrycy', roleId: 'r1', q: 1, scheduledDate: '2026-12-01', year: 2026, createdAt: 1 }
+  ];
+  st.reminders = [
+    { id: 'c_today', date: '2026-12-01', title: 'Wizyta u dentysty', note: '', roleId: 'r1', q: 2, done: false, createdAt: 1 },
+    { id: 'c_next', date: '2026-12-02', title: 'Oddać projekt', note: '', roleId: 'r2', q: 1, done: false, createdAt: 2 },
+    { id: 'c_done', date: '2026-12-01', title: 'Zrobione przypomnienie', note: '', roleId: 'r1', q: 2, done: true, createdAt: 3 }
+  ];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  const cols = ctx.App.renderRollingWeek('2026-12-01');
+  const html = ctx._elements.get('rollingWeekGrid').innerHTML;
+  assert.strictEqual(cols[0].itemCount, 1);
+  assert.strictEqual(cols[1].itemCount, 1);
+  assert.strictEqual(cols[2].itemCount, 0);
+  assert.ok(html.includes('Wizyta u dentysty'), 'Brak dzisiejszego zadania z Kalendarza');
+  assert.ok(html.includes('Oddać projekt'), 'Brak przyszłego zadania z Kalendarza');
+  assert.ok(!html.includes('Zadanie tylko z Matrycy'), 'Zadanie spoza Kalendarza nie powinno się wyświetlać');
+  assert.ok(!html.includes('Wyjście na spacer'), 'Nawyk z Ostrzenia Piły nie powinien się wyświetlać');
+  assert.ok(!html.includes('Zakupy spożywcze'), 'Zakupy nie powinny się wyświetlać w kalendarzu tygodniowym');
+  assert.ok(!html.includes('Zrobione przypomnienie'), 'Odklikane przypomnienie nie powinno się wyświetlać');
+});
+
 // 13. Moduł Posiłków (🥕): sumowanie składników i okno zakupowe 2x w tygodniu (Środa = 3 dni, Sobota = 4 dni)
 test('Moduł Posiłków (🥕) sumuje składniki (2x jajka + 2x jajka = 4x jajka) i dzieli tydzień na Środę (3 dni) i Sobotę (4 dni)', () => {
   const ctx = createSandbox();

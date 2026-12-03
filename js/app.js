@@ -4182,110 +4182,48 @@ const App = {
       const shortDate = D.short(dStr);
       const isToday = offset === 0;
       const isTomorrow = offset === 1;
-      const dayMeals = this.getMealsForDay(dStr);
 
-      let itemsHtml = '';
-      let itemCount = 0;
-
-      if (isToday) {
-        const activeToday = (Store.state.tasks || [])
-          .filter(t => (t.year || Store.state.year) === Store.state.year && (t.scheduledDate || today) <= today)
-          .sort((a, b) => {
-            const qa = Number(a.q) || 2;
-            const qb = Number(b.q) || 2;
-            if (qa !== qb) return qa - qb;
-            return String(a.scheduledDate || today).localeCompare(String(b.scheduledDate || today));
-          });
-
-        itemCount = activeToday.length;
-        itemsHtml = activeToday.map(t => {
-          const role = Store.state.roles.find(r => r.id === t.roleId);
-          const delay = Math.max(0, D.diff(today, t.scheduledDate || today));
-          const sawObj = t.sawId ? (Store.state.saw || []).find(s => s.id === t.sawId) : null;
-          const bookSuffix = (sawObj && sawObj.isBookTracker && sawObj.book && sawObj.book.bookTitle)
-            ? `: „${sawObj.book.bookTitle}”`
-            : '';
-          return `
-            <div class="rolling-item" style="${t.isShoppingTask ? 'border-left:3px solid var(--amber);' : (t.sawId ? 'border-left:3px solid var(--emerald);' : '')}">
-              <div style="display:flex; align-items:flex-start; gap:6px; min-width:0; flex:1;">
-                <button type="button" class="check-circle" style="width:18px; height:18px; font-size:0.65rem; margin-top:1px; flex-shrink:0;" onclick="App.doneTask('${t.id}')" title="Odhacz jako wykonane">✓</button>
-                <div style="min-width:0; flex:1;">
-                  <div style="font-weight:700; word-break:break-word;">${role ? role.emoji + ' ' : ''}${this.esc(t.title + bookSuffix)}</div>
-                  ${delay > 0 ? `<div style="font-size:0.66rem; color:var(--crimson); font-weight:700;">⏳ ${delay}d opóźnienia</div>` : ''}
-                </div>
-              </div>
-              <span class="q-tag q${t.q || 2}" style="font-size:0.62rem; padding:1px 5px; flex-shrink:0;">Q${t.q || 2}</span>
-            </div>
-          `;
-        }).join('');
-      } else {
-        // Przyszłe dni: przypomnienia z Kalendarza + Dzień zakupów + zaplanowane nawyki z Ostrzenia Piły
-        const futureRems = (Store.state.reminders || [])
-          .filter(r => r && !r.done && r.date === dStr)
-          .sort((a, b) => (Number(a.q) || 2) - (Number(b.q) || 2));
-
-        const futureShop = this.isShoppingDate(dStr) ? this.getShoppingListForDate(dStr) : null;
-
-        const futureSaw = (Store.state.saw || []).filter(s => {
-          if (!s) return false;
-          if (Array.isArray(s.doneDays) && s.doneDays.includes(dStr)) return false;
-          if (Array.isArray(s.dismissedDays) && s.dismissedDays.includes(dStr)) return false;
-          const occs = this.getSawOccurrencesInRange(s, dStr, dStr);
-          return occs.includes(dStr);
+      // Wyłącznie zadania / przypomnienia wprowadzone do Kalendarza na dany dzień
+      const dayCalendarRems = (Store.state.reminders || [])
+        .filter(r => r && !r.done && r.date === dStr)
+        .sort((a, b) => {
+          const qa = Number(a.q) || 2;
+          const qb = Number(b.q) || 2;
+          if (qa !== qb) return qa - qb;
+          return (a.createdAt || 0) - (b.createdAt || 0);
         });
 
-        itemCount = futureRems.length + (futureShop ? 1 : 0) + futureSaw.length;
+      const itemCount = dayCalendarRems.length;
 
-        itemsHtml += futureRems.map(r => {
-          const role = Store.state.roles.find(rl => rl.id === r.roleId);
-          return `
-            <div class="rolling-item" style="cursor:pointer; border-left:3px solid ${role ? role.color : 'var(--accent)'};" onclick="App.openCalendarModal('${dStr}')" title="Kliknij, aby edytować w Kalendarzu">
-              <div style="font-weight:700; min-width:0; flex:1; word-break:break-word;">
-                📅 ${role ? role.emoji + ' ' : ''}${this.esc(r.title)}
-              </div>
-              <span class="q-tag q${r.q || 2}" style="font-size:0.62rem; padding:1px 5px; flex-shrink:0;">Q${r.q || 2}</span>
-            </div>
-          `;
-        }).join('');
-
-        if (futureShop) {
-          const shopCountTxt = futureShop.items.length
-            ? `${futureShop.items.length} prod.: ${futureShop.items.slice(0, 3).map(it => it.label).join(', ')}${futureShop.items.length > 3 ? '…' : ''}`
-            : 'Kliknij 🥕, aby zaplanować dania';
-          itemsHtml += `
-            <div class="rolling-item" style="cursor:pointer; border-left:3px solid var(--amber); background:var(--amber-light);" onclick="App.switchTab('meals')" title="Otwórz Posiłki & Listę zakupów">
+      let itemsHtml = dayCalendarRems.map(r => {
+        const role = Store.state.roles.find(rl => rl.id === r.roleId);
+        const linkedTask = isToday
+          ? (Store.state.tasks || []).find(t =>
+              t.id === r.activatedTaskId ||
+              t.remId === r.id ||
+              t.id === (`t_cal_${r.id}_${r.date}`) ||
+              t.id === (`t_cal_${r.id}`)
+            )
+          : null;
+        return `
+          <div class="rolling-item" style="cursor:pointer; border-left:3px solid ${role ? role.color : 'var(--accent)'};" onclick="App.openCalendarModal('${dStr}')" title="Kliknij, aby edytować w Kalendarzu">
+            <div style="display:flex; align-items:flex-start; gap:6px; min-width:0; flex:1;">
+              ${linkedTask ? `<button type="button" class="check-circle" style="width:18px; height:18px; font-size:0.65rem; margin-top:1px; flex-shrink:0;" onclick="event.stopPropagation(); App.doneTask('${linkedTask.id}')" title="Odhacz jako wykonane">✓</button>` : ''}
               <div style="min-width:0; flex:1;">
-                <div style="font-weight:800; color:var(--amber);">🛒 Zakupy spożywcze</div>
-                <div style="font-size:0.67rem; color:var(--text-muted);">${this.esc(shopCountTxt)}</div>
+                <div style="font-weight:700; word-break:break-word;">
+                  ${linkedTask ? '' : '📅 '}${role ? role.emoji + ' ' : ''}${this.esc(r.title)}
+                </div>
+                ${r.note ? `<div style="font-size:0.67rem; color:var(--text-muted); margin-top:2px; white-space:pre-wrap;">${this.esc(r.note)}</div>` : ''}
               </div>
-              <span class="q-tag q${Store.state.mealsConfig?.q || 2}" style="font-size:0.62rem; padding:1px 5px; flex-shrink:0;">Q${Store.state.mealsConfig?.q || 2}</span>
             </div>
-          `;
-        }
-
-        itemsHtml += futureSaw.map(s => {
-          const role = Store.state.roles.find(rl => rl.id === s.roleId);
-          const bookSuffix = (s.isBookTracker && s.book && s.book.bookTitle) ? `: „${s.book.bookTitle}”` : '';
-          return `
-            <div class="rolling-item" style="border-left:3px solid var(--emerald); opacity:0.92;">
-              <div style="font-weight:600; min-width:0; flex:1; word-break:break-word;">
-                🪚 ${role ? role.emoji + ' ' : ''}${this.esc(s.title + bookSuffix)}
-              </div>
-              <span class="q-tag q${s.q || 2}" style="font-size:0.62rem; padding:1px 5px; flex-shrink:0;">Q${s.q || 2}</span>
-            </div>
-          `;
-        }).join('');
-      }
+            <span class="q-tag q${r.q || 2}" style="font-size:0.62rem; padding:1px 5px; flex-shrink:0;">Q${r.q || 2}</span>
+          </div>
+        `;
+      }).join('');
 
       if (!itemsHtml) {
-        itemsHtml = `<div style="font-size:0.75rem; color:var(--text-dim); margin:auto 0; text-align:center; padding:10px 4px;">Brak zaplanowanych zadań</div>`;
+        itemsHtml = `<div style="font-size:0.75rem; color:var(--text-dim); margin:auto 0; text-align:center; padding:10px 4px;">Brak zadań z kalendarza</div>`;
       }
-
-      const mealsFooterHtml = dayMeals.length > 0 ? `
-        <div style="font-size:0.69rem; color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); border-radius:var(--radius-sm); padding:4px 7px; cursor:pointer; font-weight:700;" onclick="App.switchTab('meals')" title="Kliknij, aby zobaczyć plan posiłków">
-          🥕 Posiłki (${dayMeals.length}): ${this.esc(dayMeals.map(m => m.title).join(' · '))}
-        </div>
-      ` : '';
 
       colsSummary.push({ date: dStr, dayName, itemCount });
 
@@ -4299,12 +4237,11 @@ const App = {
               </div>
               <div class="rolling-day-date">${this.esc(shortDate)} (${dStr.slice(5)})</div>
             </div>
-            <button type="button" class="btn" style="padding:3px 8px; font-size:0.74rem; font-weight:800;" onclick="App.openCalendarModal('${dStr}')" title="Zaplanuj zadanie na ${dStr}">+</button>
+            <button type="button" class="btn" style="padding:3px 8px; font-size:0.74rem; font-weight:800;" onclick="App.openCalendarModal('${dStr}')" title="Zaplanuj zadanie w kalendarzu na ${dStr}">+</button>
           </div>
           <div class="rolling-day-items">
             ${itemsHtml}
           </div>
-          ${mealsFooterHtml}
         </div>
       `;
     }
