@@ -102,6 +102,18 @@ const Store = {
     if (!Array.isArray(s.later)) s.later = [];
     if (!Array.isArray(s.laterFolders)) s.laterFolders = [];
     if (!Array.isArray(s.reminders)) s.reminders = [];
+    if (!Array.isArray(s.workEvents)) s.workEvents = [];
+    s.workEvents = s.workEvents
+      .filter(w => w && typeof w === 'object' && w.id && /^\d{4}-\d{2}-\d{2}$/.test(String(w.date || '')) && String(w.title || '').trim())
+      .map(w => ({
+        id: String(w.id),
+        date: String(w.date),
+        title: String(w.title).trim(),
+        note: String(w.note || '').trim(),
+        done: Boolean(w.done),
+        createdAt: Number(w.createdAt) || 1,
+        ...(w.updatedAt ? { updatedAt: Number(w.updatedAt) } : {})
+      }));
     if (!Array.isArray(s.saw)) s.saw = def.saw;
     // Jeśli przed wprowadzeniem potwierdzenia usunięto domyślny Spacer lub Dziennik — przywróć je z niskim znacznikiem czasu (1), aby nie nadpisywały chmury
     if (!s.restoredDefaultSawV135) {
@@ -413,6 +425,11 @@ const Store = {
       addFromDateStr(r.date);
     });
 
+    (s?.workEvents || []).forEach(w => {
+      if (!w || !String(w.title || '').trim()) return;
+      addFromDateStr(w.date);
+    });
+
     (s?.archive || []).forEach(a => {
       if (!a || !String(a.title || '').trim()) return;
       addFromDateStr(a.doneAt || a.scheduledDate, a.year);
@@ -439,7 +456,7 @@ const Store = {
     return [...years].sort((a, b) => a - b);
   },
 
-  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'saw', 'dishes', 'books', 'people', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
+  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'workEvents', 'saw', 'dishes', 'books', 'people', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
   baseline: {},
   baselineStamps: {},
 
@@ -524,12 +541,14 @@ const Store = {
         win.dismissedDays = [...new Set([...(cur.dismissedDays || []), ...(it.dismissedDays || [])])];
       }
 
-      // Dla przypomnień kalendarza: wygrywa nowszy stan (odklikane na komputerze -> done:true; przywrócone z archiwum -> done:false)
-      if (col === 'reminders') {
+      // Dla przypomnień kalendarza i wpisów firmowych: wygrywa nowszy stan
+      if (col === 'reminders' || col === 'workEvents') {
         if (sb > sa) win.done = Boolean(it.done);
         else if (sa > sb) win.done = Boolean(cur.done);
         else win.done = Boolean(cur.done || it.done);
-        win.activatedTaskId = win.activatedTaskId || cur.activatedTaskId || it.activatedTaskId || null;
+        if (col === 'reminders') {
+          win.activatedTaskId = win.activatedTaskId || cur.activatedTaskId || it.activatedTaskId || null;
+        }
       }
 
       map.set(it.id, win);

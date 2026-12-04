@@ -93,6 +93,10 @@ function createSandbox() {
         if (
           id.startsWith('goalSubtasksList_') ||
           id === 'rollingWeekGrid' ||
+          id === 'rollingWorkWeekGrid' ||
+          id === 'workCalGrid' ||
+          id === 'moreToolsPopover' ||
+          id === 'moreToolsBtn' ||
           id === 'mealsModuleRoot' ||
           id === 'booksModuleRoot' ||
           id === 'peopleModuleRoot' ||
@@ -378,8 +382,11 @@ test('Układ v18.0: pasek boczny #tools-right-sidebar (w tym books 📚), brak 4
   assert.ok(!html.includes('id="rolesGrid"'), 'Siatka 4 filarów (#rolesGrid) nie została usunięta');
   assert.ok(!html.includes('Konfiguruj Książkę'), 'Stary przycisk Konfiguruj Książkę nie został usunięty z Ostrzenia Piły');
   assert.ok(!html.includes('id="laterDrawer"'), 'Stara wąska szuflada #laterDrawer nie została zamieniona na pełny widok #view_later');
-  ['matrix', 'calendar', 'meals', 'books', 'people', 'saw', 'goals', 'mind', 'archive', 'later'].forEach(tab => {
-    assert.ok(html.includes(`data-tab="${tab}"`), `Brak ikonki narzędzia data-tab="${tab}" w pasku bocznym`);
+  assert.ok(html.includes('id="moreToolsBtn"'), 'Brak kółka rozwijającego menu dodatkowych narzędzi (#moreToolsBtn)');
+  assert.ok(html.includes('id="moreToolsPopover"'), 'Brak rozwijanego menu dodatkowych narzędzi (#moreToolsPopover)');
+  assert.ok(html.includes('id="rollingWorkWeekGrid"'), 'Brak firmowego kalendarza tygodniowego (#rollingWorkWeekGrid)');
+  ['matrix', 'calendar', 'work_calendar', 'meals', 'books', 'people', 'saw', 'goals', 'mind', 'archive', 'later'].forEach(tab => {
+    assert.ok(html.includes(`data-tab="${tab}"`), `Brak ikonki narzędzia data-tab="${tab}"`);
     assert.ok(html.includes(`id="view_${tab}"`), `Brak sekcji widoku #view_${tab}`);
   });
   assert.ok(html.includes('id="rollingWeekGrid"'), 'Brak przesuwanego widoku tygodniowego #rollingWeekGrid pod Matrycą');
@@ -701,6 +708,49 @@ test('Moduł Bliscy & Rodzina (👥): co tydzień przypomina kolejną osobę z l
   delete other._isSeedOnly;
   const merged = ctx.Store.merge(ctx.Store.state, other);
   assert.strictEqual(merged.people.length, 2);
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
+});
+
+// 19. Kalendarz firmowy (💼): miesięczny + tygodniowy plan pracy firmowy (osobny od spraw osobistych)
+test('Kalendarz firmowy (💼): osobny kalendarz miesięczny i tygodniowy dla projektów firmowych + Store.merge', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.horizonDays = 5;
+  st.reminders = [
+    { id: 'c_pers', date: '2026-12-04', title: 'Sprawa osobista', note: '', roleId: 'r1', q: 2, done: false, createdAt: 1 }
+  ];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  const ev1 = ctx.App.addWorkEvent('2026-12-04', 'Projekt: Smyk Avenida', 'Zabrać laser');
+  ctx.App.addWorkEvent('2026-12-07', 'Montaż: Gaz-System', '');
+
+  // Kalendarz tygodniowy firmowy pokazuje WYŁĄCZNIE projekty firmowe (bez spraw osobistych)
+  const cols1 = ctx.App.renderRollingWorkWeek('2026-12-04');
+  const workHtml = ctx._elements.get('rollingWorkWeekGrid').innerHTML;
+  assert.strictEqual(cols1.length, 5);
+  assert.strictEqual(cols1[0].date, '2026-12-04');
+  assert.strictEqual(cols1[0].itemCount, 1);
+  assert.strictEqual(cols1[3].date, '2026-12-07');
+  assert.strictEqual(cols1[3].itemCount, 1);
+  assert.ok(workHtml.includes('Projekt: Smyk Avenida') && workHtml.includes('Montaż: Gaz-System'));
+  assert.ok(!workHtml.includes('Sprawa osobista'), 'Sprawa osobista nie powinna pojawić się w kalendarzu firmowym');
+
+  // Osobisty kalendarz tygodniowy NIE miesza projektów firmowych
+  ctx.App.renderRollingWeek('2026-12-04');
+  const persHtml = ctx._elements.get('rollingWeekGrid').innerHTML;
+  assert.ok(persHtml.includes('Sprawa osobista'));
+  assert.ok(!persHtml.includes('Projekt: Smyk Avenida'), 'Projekt firmowy nie powinien mieszać się w osobistym kalendarzu tygodniowym');
+
+  // Odhaczenie wpisu firmowego i synchronizacja w Store.merge
+  ctx.App.toggleWorkEventDone(ev1.id);
+  assert.strictEqual(ev1.done, true);
+  const other = ctx.Seed.build();
+  delete other._isSeedOnly;
+  const merged = ctx.Store.merge(ctx.Store.state, other);
+  assert.strictEqual(merged.workEvents.length, 2);
+  assert.strictEqual(merged.workEvents.find(w => w.id === ev1.id).done, true);
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 

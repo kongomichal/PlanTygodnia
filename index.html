@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=19.0">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=19.0">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=19.0">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=19.0">
-  <link rel="manifest" href="manifest.webmanifest?v=19.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20.0">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=20.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=20.0">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=20.0">
+  <link rel="manifest" href="manifest.webmanifest?v=20.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=19.0">
+  <link rel="stylesheet" href="css/style.css?v=20.0">
 
   <script>
     (function () {
-      const APP_VERSION = '19.0';
+      const APP_VERSION = '20.0';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=19.0" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=20.0" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -332,22 +332,52 @@
       </div>
     </header>
 
-    <!-- PRAWY PASEK BOCZNY NARZĘDZI (STYL PANELU MURAVEN — WYŁĄCZNIE IKONKI BEZ PODPISÓW) -->
+    <!-- SKONDENSOWANY PRAWY PASEK BOCZNY NARZĘDZI (5 GŁÓWNYCH KÓŁEK + ROZWIJANE KÓŁKO NARZĘDZI) -->
     <aside id="tools-right-sidebar" aria-label="Pasek narzędzi">
-      <button type="button" class="tools-circle-btn tab-btn active" data-tab="matrix" onclick="App.switchTab('matrix')" data-tip="Ekran główny: Matryca & Plan 5 dni" aria-label="Matryca Eisenhowera">🧭</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="calendar" onclick="App.switchTab('calendar')" data-tip="Kalendarz miesięczny" aria-label="Kalendarz miesięczny">📅</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="meals" onclick="App.switchTab('meals')" data-tip="Posiłki & Lista zakupów" aria-label="Posiłki i zakupy">🥕</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="books" onclick="App.switchTab('books')" data-tip="Książki & Historia czytania" aria-label="Książki">📚</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="people" onclick="App.switchTab('people')" data-tip="Bliscy & Rodzina (telefony co tydzień)" aria-label="Bliscy i rodzina">👥</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="saw" onclick="App.switchTab('saw')" data-tip="Ostrzenie Piły (nawyki i cykle)" aria-label="Ostrzenie Piły">🪚</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="goals" onclick="App.switchTab('goals')" data-tip="Cele i podzadania" aria-label="Cele">🎯</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="mind" onclick="App.switchTab('mind')" data-tip="Myśli, cytaty i afirmacje" aria-label="Myśli i afirmacje">💭</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="archive" onclick="App.switchTab('archive')" data-tip="Archiwum wykonanych zadań" aria-label="Archiwum">🗄️</button>
+      <button type="button" class="tools-circle-btn tab-btn active" data-tab="matrix" onclick="App.switchTab('matrix')" data-tip="Ekran główny: Matryca & Kalendarze tygodniowe" aria-label="Matryca Eisenhowera">🧭</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="calendar" onclick="App.switchTab('calendar')" data-tip="Kalendarz miesięczny (osobisty)" aria-label="Kalendarz miesięczny">📅</button>
+      <button type="button" class="tools-circle-btn tab-btn" data-tab="work_calendar" onclick="App.switchTab('work_calendar')" data-tip="Kalendarz firmowy (projekty i wyjazdy)" aria-label="Kalendarz firmowy">💼</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="later" id="laterToolBtn" onclick="App.switchTab('later')" data-tip="Na później (pomysły)" aria-label="Na później">
         📥
         <span class="tools-badge-count" id="laterCount">0</span>
       </button>
+      <button type="button" class="tools-circle-btn" id="moreToolsBtn" onclick="App.toggleMoreToolsMenu(event)" data-tip="Więcej narzędzi (posiłki, książki, rodzina, cele...)" aria-label="Więcej narzędzi">🧰</button>
     </aside>
+
+    <!-- ROZWIJANE MENU POZOSTAŁYCH NARZĘDZI (PO KLIKNIĘCIU KÓŁKA 🧰) -->
+    <div id="moreToolsPopover" class="more-tools-popover hidden" onclick="event.stopPropagation()">
+      <div class="more-tools-title">Narzędzia</div>
+      <div class="more-tools-grid">
+        <button type="button" class="more-tool-item tab-btn" data-tab="meals" onclick="App.switchTab('meals')">
+          <span class="more-tool-ico">🥕</span>
+          <span class="more-tool-lbl">Posiłki & Zakupy</span>
+        </button>
+        <button type="button" class="more-tool-item tab-btn" data-tab="books" onclick="App.switchTab('books')">
+          <span class="more-tool-ico">📚</span>
+          <span class="more-tool-lbl">Książki</span>
+        </button>
+        <button type="button" class="more-tool-item tab-btn" data-tab="people" onclick="App.switchTab('people')">
+          <span class="more-tool-ico">👥</span>
+          <span class="more-tool-lbl">Rodzina & Bliscy</span>
+        </button>
+        <button type="button" class="more-tool-item tab-btn" data-tab="saw" onclick="App.switchTab('saw')">
+          <span class="more-tool-ico">🪚</span>
+          <span class="more-tool-lbl">Ostrzenie Piły</span>
+        </button>
+        <button type="button" class="more-tool-item tab-btn" data-tab="goals" onclick="App.switchTab('goals')">
+          <span class="more-tool-ico">🎯</span>
+          <span class="more-tool-lbl">Cele</span>
+        </button>
+        <button type="button" class="more-tool-item tab-btn" data-tab="mind" onclick="App.switchTab('mind')">
+          <span class="more-tool-ico">💭</span>
+          <span class="more-tool-lbl">Afirmacje & Myśli</span>
+        </button>
+        <button type="button" class="more-tool-item tab-btn" data-tab="archive" onclick="App.switchTab('archive')">
+          <span class="more-tool-ico">🗄️</span>
+          <span class="more-tool-lbl">Archiwum zadań</span>
+        </button>
+      </div>
+    </div>
 
     <!-- GŁÓWNA ZAWARTOŚĆ -->
     <main class="container">
@@ -405,7 +435,7 @@
         <div class="matrix-2x2" id="matrixGrid" style="margin-bottom:24px;"></div>
 
         <!-- Przesuwający się widok tygodniowy (co mam zrobić każdego kolejnego dnia — automatycznie przesuwa się o miniony dzień) -->
-        <div class="section-box" id="rollingWeekSection">
+        <div class="section-box" id="rollingWeekSection" style="margin-bottom:24px;">
           <div class="section-head">
             <div>
               <h2>🗓️ Kalendarz tygodniowy — najbliższe dni</h2>
@@ -419,6 +449,22 @@
             </div>
           </div>
           <div id="rollingWeekGrid" class="rolling-week-grid"></div>
+        </div>
+
+        <!-- Kalendarz tygodniowy — plan pracy firmowy (kiedy na jaki projekt jedziemy) -->
+        <div class="section-box" id="rollingWorkWeekSection" style="border-top:3px solid #2563eb;">
+          <div class="section-head">
+            <div>
+              <h2>💼 Kalendarz tygodniowy — plan pracy firmowy</h2>
+              <p style="font-size:0.78rem; color:var(--text-muted);">
+                Wyświetla wyłącznie projekty i wyjazdy wpisane do Kalendarza firmowego. Przesuwa się automatycznie z każdym kolejnym dniem.
+              </p>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" class="btn" onclick="App.switchTab('work_calendar')">💼 Pełny miesiąc →</button>
+            </div>
+          </div>
+          <div id="rollingWorkWeekGrid" class="rolling-week-grid"></div>
         </div>
 
       </section>
@@ -451,6 +497,37 @@
           </div>
           <div class="cal-grid" id="calGrid"></div>
           <div id="calMobileRemindersList" class="cal-mobile-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== NARZĘDZIE: PEŁNY KALENDARZ FIRMOWY (💼) ==================== -->
+      <section id="view_work_calendar" class="tab-section" style="display:none;">
+        <div style="margin-bottom:12px;">
+          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
+        </div>
+        <div class="section-box" style="border-top:3px solid #2563eb;">
+          <div class="section-head">
+            <div>
+              <h2>💼 Kalendarz firmowy — plan pracy i projektów</h2>
+              <span style="font-size:0.78rem; color:var(--text-muted);">Kliknij w dowolny dzień, aby wpisać wyjazd na projekt lub plan pracy firmowej</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button class="btn" onclick="App.changeWorkMonth(-1)">◀</button>
+              <strong id="workCalMonthTitle" style="min-width:140px; text-align:center;">Grudzień 2026</strong>
+              <button class="btn" onclick="App.changeWorkMonth(1)">▶</button>
+            </div>
+          </div>
+          <div class="cal-weekdays">
+            <div>Pon</div>
+            <div>Wt</div>
+            <div>Śr</div>
+            <div>Czw</div>
+            <div>Pt</div>
+            <div>Sob</div>
+            <div>Nd</div>
+          </div>
+          <div class="cal-grid" id="workCalGrid"></div>
+          <div id="workCalMobileList" class="cal-mobile-list"></div>
         </div>
       </section>
 
@@ -699,14 +776,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=19.0"></script>
+  <script src="js/firebase-config.js?v=20.0"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=19.0"></script>
-  <script src="js/seed.js?v=19.0"></script>
-  <script src="js/sync.js?v=19.0"></script>
-  <script src="js/store.js?v=19.0"></script>
-  <script src="js/app.js?v=19.0"></script>
+  <script src="js/utils.js?v=20.0"></script>
+  <script src="js/seed.js?v=20.0"></script>
+  <script src="js/sync.js?v=20.0"></script>
+  <script src="js/store.js?v=20.0"></script>
+  <script src="js/app.js?v=20.0"></script>
 
   <script>
     window.handleAuthAction = async function (type) {
