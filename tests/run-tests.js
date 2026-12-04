@@ -291,9 +291,22 @@ test('Osobny moduł Książki (📚): wpisanie aktualnej strony liczy postęp i 
   const pastBk = ctx.App.addOrUpdatePastBook(null, 'Atomowe Nawyki', 2022);
   assert.ok(pastBk && pastBk.isPastBook === true && pastBk.readYear === 2022 && pastBk.status === 'finished');
   assert.strictEqual(ctx.App.getActiveReadingBook(), null, 'Książka z dawnych lat nie może trafiać jako aktualnie czytana');
+
+  // Podział na lata: tylko lata w których realnie dodano książkę (2026 i 2022, bez np. 2024) + Wszystkie
   ctx.App.renderBooks();
   booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
-  assert.ok(booksHtml.includes('Atomowe Nawyki') && booksHtml.includes('2022'));
+  assert.ok(booksHtml.includes('Wszystkie (2)') && booksHtml.includes('2026 (1)') && booksHtml.includes('2022 (1)'));
+  assert.ok(!booksHtml.includes('2024 ('), 'Pusty rok 2024 nie powinien się wyświetlać');
+
+  // Filtrowanie po konkretnym roku (2022)
+  ctx.App.setBooksYearFilter('2022');
+  booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
+  assert.ok(booksHtml.includes('Atomowe Nawyki') && !booksHtml.includes('Najpierw Rzeczy Najważniejsze'));
+
+  // Usuwanie książki (deleteBook) działa poprawnie i cofa filtr na Wszystkie gdy rok stał się pusty
+  ctx.App.deleteBook(pastBk.id);
+  assert.strictEqual(ctx.Store.state.books.some(b => b.id === pastBk.id), false, 'deleteBook nie usunął książki');
+  assert.strictEqual(ctx.App.booksYearFilter, 'all', 'Po usunięciu ostatniej książki z roku filtr powinien wrócić na all');
 });
 
 // 7. Podzadania celów i przełożenie daty

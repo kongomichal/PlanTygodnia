@@ -4164,28 +4164,36 @@ const App = {
     this.renderBooks();
   },
 
+  booksYearFilter: 'all',
+
+  getBookYear(bk) {
+    if (!bk || typeof bk !== 'object') return null;
+    if (bk.isPastBook) {
+      const y = parseInt(bk.readYear, 10);
+      return (!isNaN(y) && y >= 1950 && y <= 2100) ? y : null;
+    }
+    const dStr = String(bk.finishedAt || bk.startedAt || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) {
+      return parseInt(dStr.slice(0, 4), 10);
+    }
+    return null;
+  },
+
+  setBooksYearFilter(val) {
+    this.booksYearFilter = (val === 'all' || !val) ? 'all' : String(val);
+    this.renderBooks();
+  },
+
   deleteBook(bookId) {
     const bk = (Store.state.books || []).find(b => b && b.id === bookId);
     const label = bk ? `„${bk.title}”` : 'tę książkę';
     if (!confirm(`Czy na pewno chcesz usunąć książkę ${label} z historii czytania?`)) return;
+    if (!Store.state.deleted) Store.state.deleted = {};
+    Store.state.deleted['books:' + bookId] = Math.max(Date.now(), ((bk && (bk.updatedAt || bk.createdAt)) || 0) + 1);
     Store.state.books = (Store.state.books || []).filter(b => b && b.id !== bookId);
     const nextReading = this.getActiveReadingBook();
     if (!nextReading) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
-    }
-
-    if (item.isPeopleTask) {
-      const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
-      restoredTask.isPeopleTask = true;
-      restoredTask.personId = item.personId || null;
-      restoredTask.peopleWeek = targetWeek;
-      restoredTask.restoredFromArchive = true;
-      if (Store.state.peopleConfig) {
-        const pc = Store.state.peopleConfig;
-        if (Array.isArray(pc.doneWeeks)) pc.doneWeeks = pc.doneWeeks.filter(w => w !== targetWeek);
-        if (Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = pc.dismissedWeeks.filter(w => w !== targetWeek);
-      }
-      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
     } else {
       (Store.state.tasks || []).forEach(t => {
         if (t && t.isBookTask && t.bookId === bookId) {
@@ -4205,13 +4213,28 @@ const App = {
     const today = this.today();
     const books = Store.state.books || [];
     const activeBook = this.getActiveReadingBook();
-    const finishedCount = books.filter(b => b && (b.status === 'finished' || b.currentPage >= b.totalPages)).length;
+    const finishedCount = books.filter(b => b && (b.isPastBook || b.status === 'finished' || b.currentPage >= b.totalPages)).length;
     const bc = Store.state.booksConfig || { enabled: true, activeDays: [0, 1, 2, 3, 4, 5, 6], q: 2, roleId: 'r2' };
     const actDays = Array.isArray(bc.activeDays) ? bc.activeDays : [0, 1, 2, 3, 4, 5, 6];
     const dowShort = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
     const isOnMatrix = (Store.state.tasks || []).some(t => t && t.isBookTask);
 
-    const sortedBooks = [...books].sort((a, b) => {
+    // Wyłącznie lata, w których realnie dodana jest co najmniej jedna książka
+    const yearCounts = new Map();
+    books.forEach(bk => {
+      const yr = this.getBookYear(bk);
+      if (yr) yearCounts.set(yr, (yearCounts.get(yr) || 0) + 1);
+    });
+    const availableYears = [...yearCounts.keys()].sort((a, b) => b - a);
+    if (this.booksYearFilter !== 'all' && !availableYears.includes(Number(this.booksYearFilter))) {
+      this.booksYearFilter = 'all';
+    }
+
+    const filteredBooks = this.booksYearFilter === 'all'
+      ? books
+      : books.filter(bk => String(this.getBookYear(bk)) === String(this.booksYearFilter));
+
+    const sortedBooks = [...filteredBooks].sort((a, b) => {
       const aFin = (a.isPastBook || a.status === 'finished') ? 1 : 0;
       const bFin = (b.isPastBook || b.status === 'finished') ? 1 : 0;
       if (aFin !== bFin) return aFin - bFin;
@@ -4320,6 +4343,19 @@ const App = {
           <input type="number" name="readYear" min="1950" max="2100" class="input-clean" style="width:92px; font-weight:800; text-align:center;" value="${(new Date().getFullYear() || 2026) - 1}" title="Rok przeczytania" required>
           <button type="submit" class="btn btn-primary" style="padding:7px 14px; font-size:0.78rem; white-space:nowrap;">+ Dodaj</button>
         </form>
+
+        ${availableYears.length > 0 ? `
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:14px;" id="booksYearTabs">
+            <button type="button" class="btn ${this.booksYearFilter === 'all' ? 'btn-primary' : ''}" style="padding:5px 12px; font-size:0.76rem; font-weight:700;" onclick="App.setBooksYearFilter('all')">
+              Wszystkie (${books.length})
+            </button>
+            ${availableYears.map(yr => `
+              <button type="button" class="btn ${String(this.booksYearFilter) === String(yr) ? 'btn-primary' : ''}" style="padding:5px 12px; font-size:0.76rem; font-weight:700;" onclick="App.setBooksYearFilter('${yr}')">
+                ${yr} (${yearCounts.get(yr)})
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
 
         ${sortedBooks.length ? `
           <div class="books-history-list">
