@@ -825,6 +825,53 @@ test('Lista zakupów dania: ustrukturyzowane mini-przypomnienia, poprawne parsow
   assert.ok(sushi && sushi.qty === 3 && sushi.unit === 'x', 'Powinno zsumować 2x + 1x = 3x Sushi');
 });
 
+// 21. Dzienne przypomnienie w Ćwiartce II (Q2): jakie posiłki są do zrobienia na dziś
+test('Przypomnienie w Ćwiartce II: pokazuje posiłki na dziś, pozwala odhaczać poszczególne dania i synchronizuje się w Store.merge', () => {
+  const ctx = createSandbox();
+  const today = ctx.D.today();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.tasks = [];
+  st.mealPlan = {};
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  // Bez zaplanowanych posiłków na dziś — brak karty na Matrycy
+  ctx.App.processDueReminders();
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isDailyMealsTask).length, 0);
+
+  // Dodajemy posiłki na dziś — pojawia się automatyczne przypomnienie w Ćwiartce II (q=2)
+  ctx.App.setMealSlotData(today, 'breakfast', 'Jajecznica na szynce', '2x jajka\nszynka', true);
+  ctx.App.setMealSlotData(today, 'lunch', 'Kurczak z ryżem', '300g kurczak\nryż', true);
+  ctx.App.processDueReminders();
+
+  const dailyMealsTasks = ctx.Store.state.tasks.filter(t => t.isDailyMealsTask);
+  assert.strictEqual(dailyMealsTasks.length, 1);
+  assert.strictEqual(dailyMealsTasks[0].q, 2, 'Przypomnienie o posiłkach na dziś musi być w Ćwiartce II');
+  assert.strictEqual(dailyMealsTasks[0].mealDate, today);
+
+  // Karta wyświetla dzisiejsze posiłki
+  const cardHtml = ctx.App.renderTaskCardHtml(dailyMealsTasks[0], today, true);
+  assert.ok(cardHtml.includes('Jajecznica na szynce') && cardHtml.includes('Kurczak z ryżem'));
+  assert.ok(cardHtml.includes('0/2'));
+
+  // Odhaczenie pojedynczego posiłku (Śniadanie)
+  ctx.App.toggleDailyMealSlotCheck(today, 'breakfast');
+  assert.deepStrictEqual([...ctx.Store.state.mealsConfig.checkedMealSlots[today]], ['breakfast']);
+  const cardHtmlAfter = ctx.App.renderTaskCardHtml(dailyMealsTasks[0], today, true);
+  assert.ok(cardHtmlAfter.includes('1/2'));
+
+  // Odhaczenie całego zadania na komputerze -> archiwizacja i brak powrotu na telefonie po Store.merge
+  const phoneState = JSON.parse(JSON.stringify(ctx.Store.state));
+  ctx.App.doneTask(dailyMealsTasks[0].id);
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isDailyMealsTask).length, 0);
+  assert.ok(ctx.Store.state.mealsConfig.doneMealDates.includes(today));
+
+  const merged = ctx.Store.merge(phoneState, ctx.Store.state);
+  assert.strictEqual(merged.tasks.filter(t => t.isDailyMealsTask).length, 0, 'Odhaczone posiłki na dziś nie mogą wrócić po Store.merge');
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
+});
+
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
 if (failed > 0) {
   process.exit(1);

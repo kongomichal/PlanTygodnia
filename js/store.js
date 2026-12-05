@@ -274,8 +274,18 @@ const Store = {
         }
       });
     }
+    const cleanCheckedMealSlots = {};
+    if (mc.checkedMealSlots && typeof mc.checkedMealSlots === 'object') {
+      Object.keys(mc.checkedMealSlots).sort().forEach(dk => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dk) && Array.isArray(mc.checkedMealSlots[dk])) {
+          const arr = [...new Set(mc.checkedMealSlots[dk].map(x => String(x || '').trim()).filter(Boolean))].sort();
+          if (arr.length) cleanCheckedMealSlots[dk] = arr;
+        }
+      });
+    }
     s.mealsConfig = {
       enabled: mc.enabled !== false,
+      dailyMealsEnabled: mc.dailyMealsEnabled !== false,
       shoppingDays: rawShopDays,
       windowMode: mc.windowMode === 'next_days' ? 'next_days' : 'from_today',
       q: Math.min(4, Math.max(1, parseInt(mc.q, 10) || 2)),
@@ -283,7 +293,11 @@ const Store = {
       doneShopDates: Array.isArray(mc.doneShopDates) ? [...new Set(mc.doneShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       dismissedShopDates: Array.isArray(mc.dismissedShopDates) ? [...new Set(mc.dismissedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       spawnedShopDates: Array.isArray(mc.spawnedShopDates) ? [...new Set(mc.spawnedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
-      checkedItems: cleanChecked
+      doneMealDates: Array.isArray(mc.doneMealDates) ? [...new Set(mc.doneMealDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      dismissedMealDates: Array.isArray(mc.dismissedMealDates) ? [...new Set(mc.dismissedMealDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      spawnedMealDates: Array.isArray(mc.spawnedMealDates) ? [...new Set(mc.spawnedMealDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      checkedItems: cleanChecked,
+      checkedMealSlots: cleanCheckedMealSlots
     };
 
     // Normalizacja osobnego modułu Książki (📚)
@@ -737,19 +751,37 @@ const Store = {
       else if (csa > csb) mergedChecked[dk] = [...((mca.checkedItems && mca.checkedItems[dk]) || [])];
       else mergedChecked[dk] = [...new Set([...((mca.checkedItems && mca.checkedItems[dk]) || []), ...((mcb.checkedItems && mcb.checkedItems[dk]) || [])])];
     });
+    const mergedCheckedMealSlots = {};
+    const allMealChkDates = new Set([...Object.keys(mca.checkedMealSlots || {}), ...Object.keys(mcb.checkedMealSlots || {})]);
+    allMealChkDates.forEach(dk => {
+      const msk = `mealCheck:${dk}`;
+      const msa = fa[msk] || 0;
+      const msb = fb[msk] || 0;
+      if (msb > msa) mergedCheckedMealSlots[dk] = [...((mcb.checkedMealSlots && mcb.checkedMealSlots[dk]) || [])];
+      else if (msa > msb) mergedCheckedMealSlots[dk] = [...((mca.checkedMealSlots && mca.checkedMealSlots[dk]) || [])];
+      else mergedCheckedMealSlots[dk] = [...new Set([...((mca.checkedMealSlots && mca.checkedMealSlots[dk]) || []), ...((mcb.checkedMealSlots && mcb.checkedMealSlots[dk]) || [])])];
+    });
     out.mealsConfig = {
       ...winMc,
       doneShopDates: [...new Set([...(mca.doneShopDates || []), ...(mcb.doneShopDates || [])])],
       dismissedShopDates: [...new Set([...(mca.dismissedShopDates || []), ...(mcb.dismissedShopDates || [])])],
       spawnedShopDates: [...new Set([...(mca.spawnedShopDates || []), ...(mcb.spawnedShopDates || [])])],
-      checkedItems: mergedChecked
+      doneMealDates: [...new Set([...(mca.doneMealDates || []), ...(mcb.doneMealDates || [])])],
+      dismissedMealDates: [...new Set([...(mca.dismissedMealDates || []), ...(mcb.dismissedMealDates || [])])],
+      spawnedMealDates: [...new Set([...(mca.spawnedMealDates || []), ...(mcb.spawnedMealDates || [])])],
+      checkedItems: mergedChecked,
+      checkedMealSlots: mergedCheckedMealSlots
     };
 
-    // Zadanie zakupowe już odhaczone lub odrzucone na drugim urządzeniu nie może wisieć na aktywnej liście
+    // Zadanie zakupowe lub dzienne posiłki już odhaczone/odrzucone na drugim urządzeniu nie mogą wisieć na aktywnej liście
     (out.tasks || []).forEach(t => {
       if (t && t.isShoppingTask && t.restoredFromArchive && t.shopDate) {
         out.mealsConfig.doneShopDates = out.mealsConfig.doneShopDates.filter(d => d !== t.shopDate);
         out.mealsConfig.dismissedShopDates = out.mealsConfig.dismissedShopDates.filter(d => d !== t.shopDate);
+      }
+      if (t && t.isDailyMealsTask && t.restoredFromArchive && t.mealDate) {
+        out.mealsConfig.doneMealDates = out.mealsConfig.doneMealDates.filter(d => d !== t.mealDate);
+        out.mealsConfig.dismissedMealDates = out.mealsConfig.dismissedMealDates.filter(d => d !== t.mealDate);
       }
     });
     out.tasks = (out.tasks || []).filter(t => {
@@ -758,6 +790,14 @@ const Store = {
         const doneShops = out.mealsConfig.doneShopDates || [];
         const dismShops = out.mealsConfig.dismissedShopDates || [];
         if (sd && (doneShops.includes(sd) || dismShops.includes(sd) || doneShops.some(doneD => doneD >= sd))) {
+          return false;
+        }
+      }
+      if (t && t.isDailyMealsTask && !t.restoredFromArchive) {
+        const md = t.mealDate || t.scheduledDate;
+        const doneMeals = out.mealsConfig.doneMealDates || [];
+        const dismMeals = out.mealsConfig.dismissedMealDates || [];
+        if (md && (doneMeals.includes(md) || dismMeals.includes(md))) {
           return false;
         }
       }

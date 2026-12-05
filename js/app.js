@@ -260,7 +260,7 @@ const App = {
   startEditTask(taskId, ev) {
     if (ev && this._isInteractiveTarget(ev)) return;
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isBookTask || t.isPeopleTask) return; // Przypomnienia z modułów edytuje się w ich narzędziach
+    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask) return; // Przypomnienia z modułów edytuje się w ich narzędziach
     if (ev) ev.preventDefault();
     this.editingNoteTaskId = null;
     this.editingTaskId = taskId;
@@ -284,7 +284,7 @@ const App = {
 
   saveEditTask(taskId, form) {
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isBookTask || t.isPeopleTask) {
+    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask) {
       this.editingTaskId = null;
       this.renderAll();
       return;
@@ -649,13 +649,14 @@ const App = {
   },
 
   renderTaskCardHtml(t, today, showRolePill = false) {
-    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isBookTask || t.isPeopleTask);
+    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask);
     if (!isAutoTask && this.editingTaskId === t.id) {
       return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
     }
     const isBookTask = Boolean(t.isBookTask);
     const activeBookObj = isBookTask ? this.getBookForTask(t) : null;
     const isShoppingTask = Boolean(t.isShoppingTask);
+    const isDailyMealsTask = Boolean(t.isDailyMealsTask);
     const isPeopleTask = Boolean(t.isPeopleTask);
     const personObj = isPeopleTask ? (Store.state.people || []).find(p => p && p.id === t.personId) : null;
     const displayTitle = isBookTask
@@ -673,6 +674,7 @@ const App = {
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800; cursor:pointer;" onclick="App.switchTab('people')" title="Otwórz listę Bliscy & Rodzina">👥 Bliscy</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 Zakupy ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
+      isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ Posiłki ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
       daysUntil > 0 ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" title="Przypomnienie z wyprzedzeniem — termin właściwy: ${t.scheduledDate}">🔔 Za ${daysUntil}d (${this.esc((t.scheduledDate || '').slice(5))})</span>` : '',
@@ -684,6 +686,7 @@ const App = {
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" onclick="App.switchTab('people')">👥</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
+      isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
       daysUntil > 0 ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🔔 ${daysUntil}d</span>` : '',
@@ -698,12 +701,12 @@ const App = {
       ? `<span class="task-role-pill" onclick="App.cycleRole('${t.id}')" title="Kliknij, aby zmienić filar">${r.emoji} ${this.esc(mobileRoleShort)}</span>`
       : '';
 
-    const accentBorderStyle = t.sawId
+    const accentBorderStyle = (t.sawId || isDailyMealsTask)
       ? 'border-left: 3px solid var(--emerald);'
       : ((isShoppingTask || isPeopleTask) ? 'border-left: 3px solid var(--amber);' : (isBookTask ? 'border-left: 3px solid var(--accent);' : ''));
 
     return `
-      <div class="task-row task-row-macos ${(isBookTask || isShoppingTask) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
+      <div class="task-row task-row-macos ${(isBookTask || isShoppingTask || isDailyMealsTask) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
         <!-- Pasek górny na telefonie: wszystko w JEDNEJ linii (Checkbox + Filar + Data + Opóźnienie + Q + Akcje) -->
         <div class="task-mobile-meta-bar">
           <div class="task-mobile-meta-left">
@@ -737,6 +740,7 @@ const App = {
         </div>
         ${isBookTask ? this.renderBookCardWidget(activeBookObj, t.id) : ''}
         ${isShoppingTask ? this.renderShoppingCardWidget(t) : ''}
+        ${isDailyMealsTask ? this.renderDailyMealsCardWidget(t) : ''}
       </div>
     `;
   },
@@ -870,6 +874,14 @@ const App = {
         if (!Array.isArray(mc.spawnedShopDates)) mc.spawnedShopDates = [];
         if (!mc.spawnedShopDates.includes(dStr)) mc.spawnedShopDates.push(dStr);
       }
+      if (t.isDailyMealsTask && Store.state.mealsConfig) {
+        const mc = Store.state.mealsConfig;
+        const dStr = t.mealDate || t.scheduledDate || today;
+        if (!Array.isArray(mc.dismissedMealDates)) mc.dismissedMealDates = [];
+        if (!mc.dismissedMealDates.includes(dStr)) mc.dismissedMealDates.push(dStr);
+        if (!Array.isArray(mc.spawnedMealDates)) mc.spawnedMealDates = [];
+        if (!mc.spawnedMealDates.includes(dStr)) mc.spawnedMealDates.push(dStr);
+      }
       if (t.isBookTask && Store.state.booksConfig) {
         const bc = Store.state.booksConfig;
         const dStr = t.bookDate || t.scheduledDate || today;
@@ -980,6 +992,15 @@ const App = {
       if (!mc.dismissedShopDates.includes(dStr)) mc.dismissedShopDates.push(dStr);
       if (!Array.isArray(mc.spawnedShopDates)) mc.spawnedShopDates = [];
       if (!mc.spawnedShopDates.includes(dStr)) mc.spawnedShopDates.push(dStr);
+    }
+    // 4b. Jeśli zadanie było dziennym przypomnieniem o posiłkach — oznacz dzień jako odrzucony
+    if (t && t.isDailyMealsTask && Store.state.mealsConfig) {
+      const mc = Store.state.mealsConfig;
+      const dStr = t.mealDate || t.scheduledDate || this.today();
+      if (!Array.isArray(mc.dismissedMealDates)) mc.dismissedMealDates = [];
+      if (!mc.dismissedMealDates.includes(dStr)) mc.dismissedMealDates.push(dStr);
+      if (!Array.isArray(mc.spawnedMealDates)) mc.spawnedMealDates = [];
+      if (!mc.spawnedMealDates.includes(dStr)) mc.spawnedMealDates.push(dStr);
     }
     // 5. Jeśli zadanie było przypomnieniem o czytaniu książki — oznacz termin jako odrzucony
     if (t && t.isBookTask && Store.state.booksConfig) {
@@ -1130,6 +1151,19 @@ const App = {
       if (!mc.spawnedShopDates.includes(today)) mc.spawnedShopDates.push(today);
     }
 
+    if (t.isDailyMealsTask && Store.state.mealsConfig) {
+      const mc = Store.state.mealsConfig;
+      const mealDay = t.mealDate || t.scheduledDate || today;
+      const dayMeals = this.getMealsForDay(mealDay);
+      if (dayMeals.length > 0) {
+        archiveTitle = `${t.title} (${dayMeals.map(m => `${m.slotLabel}: ${m.title}`).join(', ')})`;
+      }
+      if (!Array.isArray(mc.doneMealDates)) mc.doneMealDates = [];
+      if (!Array.isArray(mc.spawnedMealDates)) mc.spawnedMealDates = [];
+      if (!mc.doneMealDates.includes(mealDay)) mc.doneMealDates.push(mealDay);
+      if (!mc.spawnedMealDates.includes(mealDay)) mc.spawnedMealDates.push(mealDay);
+    }
+
     const delay = Math.max(0, D.diff(today, t.scheduledDate || today));
     const now = new Date();
     const stamp = `${today} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
@@ -1154,6 +1188,8 @@ const App = {
       peopleWeek: t.peopleWeek || null,
       isShoppingTask: Boolean(t.isShoppingTask),
       shopDate: t.shopDate || null,
+      isDailyMealsTask: Boolean(t.isDailyMealsTask),
+      mealDate: t.mealDate || null,
       isGoalSubtask: Boolean(t.isGoalSubtask),
       remId: t.remId || null,
       fromCalendarDate: t.fromCalendarDate || null,
@@ -1409,6 +1445,53 @@ const App = {
             spawnedNewTask = true;
           }
           if (!mc.spawnedShopDates.includes(latestShop)) mc.spawnedShopDates.push(latestShop);
+          changed = true;
+        }
+      }
+    }
+
+    // 2b-bis. Dzienne przypomnienie w Ćwiartce II: jakie posiłki są do zrobienia na dziś
+    if (mc && mc.dailyMealsEnabled !== false) {
+      if (!Array.isArray(mc.doneMealDates)) mc.doneMealDates = [];
+      if (!Array.isArray(mc.dismissedMealDates)) mc.dismissedMealDates = [];
+      if (!Array.isArray(mc.spawnedMealDates)) mc.spawnedMealDates = [];
+
+      // Usuń nieaktualne przypomnienia z poprzednich dni (dzienne posiłki dotyczą bieżącego dnia)
+      const beforeMealsLen = (Store.state.tasks || []).length;
+      Store.state.tasks = (Store.state.tasks || []).filter(t => {
+        if (!t || !t.isDailyMealsTask) return true;
+        if (t.restoredFromArchive) return true;
+        const md = t.mealDate || t.scheduledDate || '';
+        return md >= today;
+      });
+      if (Store.state.tasks.length !== beforeMealsLen) changed = true;
+
+      const todaysMeals = this.getMealsForDay(today);
+      const dailyMealTaskId = `t_meals_${today}`;
+      const hasTodayMealsTask = (Store.state.tasks || []).some(t => t && t.isDailyMealsTask && (t.mealDate === today || t.id === dailyMealTaskId));
+
+      if (todaysMeals.length === 0 && hasTodayMealsTask) {
+        Store.state.tasks = (Store.state.tasks || []).filter(t => !(t && t.isDailyMealsTask && (t.mealDate === today || t.id === dailyMealTaskId) && !t.restoredFromArchive));
+        changed = true;
+      } else if (todaysMeals.length > 0 && !hasTodayMealsTask) {
+        const doneToday = mc.doneMealDates.includes(today);
+        const dismissedToday = mc.dismissedMealDates.includes(today) || Boolean(Store.state.deleted && Store.state.deleted['tasks:' + dailyMealTaskId]);
+        if (!doneToday && !dismissedToday) {
+          Store.state.tasks.push({
+            id: dailyMealTaskId,
+            title: '🍽️ Posiłki na dziś',
+            note: '',
+            roleId: mc.roleId || 'r1',
+            q: 2,
+            scheduledDate: today,
+            isDailyMealsTask: true,
+            mealDate: today,
+            delayDays: 0,
+            year: parseInt(today.slice(0, 4), 10) || Store.state.year,
+            createdAt: Date.now()
+          });
+          if (!mc.spawnedMealDates.includes(today)) mc.spawnedMealDates.push(today);
+          spawnedNewTask = true;
           changed = true;
         }
       }
@@ -3369,6 +3452,23 @@ const App = {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isShoppingTask);
     }
 
+    if (item.isDailyMealsTask) {
+      const targetMealDate = item.mealDate || item.scheduledDate || today;
+      restoredTask.isDailyMealsTask = true;
+      restoredTask.mealDate = targetMealDate;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.mealsConfig) {
+        const mc = Store.state.mealsConfig;
+        if (Array.isArray(mc.doneMealDates)) {
+          mc.doneMealDates = mc.doneMealDates.filter(d => d !== targetMealDate && d !== doneDayStr);
+        }
+        if (Array.isArray(mc.dismissedMealDates)) {
+          mc.dismissedMealDates = mc.dismissedMealDates.filter(d => d !== targetMealDate && d !== doneDayStr);
+        }
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !(t.isDailyMealsTask && t.mealDate === targetMealDate));
+    }
+
     if (item.isBookTask) {
       const targetBookDate = item.bookDate || item.scheduledDate || today;
       restoredTask.isBookTask = true;
@@ -4948,6 +5048,74 @@ const App = {
     this.renderMeals();
   },
 
+  toggleDailyMealSlotCheck(dateStr, slotKey) {
+    if (!Store.state.mealsConfig) return;
+    if (!Store.state.mealsConfig.checkedMealSlots || typeof Store.state.mealsConfig.checkedMealSlots !== 'object') {
+      Store.state.mealsConfig.checkedMealSlots = {};
+    }
+    const cur = new Set(Store.state.mealsConfig.checkedMealSlots[dateStr] || []);
+    if (cur.has(slotKey)) cur.delete(slotKey);
+    else cur.add(slotKey);
+    const nextArr = [...cur].sort();
+    if (nextArr.length) Store.state.mealsConfig.checkedMealSlots[dateStr] = nextArr;
+    else delete Store.state.mealsConfig.checkedMealSlots[dateStr];
+
+    if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
+    Store.state.fieldStamps[`mealCheck:${dateStr}`] = Date.now();
+    this.save();
+    this.renderMatrix();
+    this.renderMeals();
+  },
+
+  renderDailyMealsCardWidget(t) {
+    const mealDate = t.mealDate || t.scheduledDate || this.today();
+    const meals = this.getMealsForDay(mealDate);
+    const checkedSet = new Set((Store.state.mealsConfig?.checkedMealSlots?.[mealDate]) || []);
+    const doneCount = meals.filter(m => checkedSet.has(m.slot)).length;
+
+    return `
+      <div class="book-tracker-box" style="border-color:var(--emerald-border);" onclick="event.stopPropagation()">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:0.74rem; font-weight:800; color:var(--text-main);">
+            🍽️ Do zrobienia dzisiaj: <strong>${doneCount}/${meals.length}</strong> ${meals.length === 1 ? 'posiłek' : (meals.length >= 2 && meals.length <= 4 ? 'posiłki' : 'posiłków')}
+          </span>
+          <button type="button" class="btn" style="padding:2px 8px; font-size:0.7rem;" onclick="App.switchTab('meals')">🥕 Plan posiłków</button>
+        </div>
+        ${meals.length ? `
+          <div class="shopping-checklist-grid">
+            ${meals.map(m => {
+              const isChecked = checkedSet.has(m.slot);
+              return `
+                <div class="shopping-check-item ${isChecked ? 'checked' : ''}" onclick="App.toggleDailyMealSlotCheck('${mealDate}', '${this.esc(m.slot)}')" title="Kliknij, aby odhaczyć ten posiłek">
+                  <span>${isChecked ? '☑️' : '⬜'}</span>
+                  <span><strong>${m.icon} ${this.esc(m.slotLabel)}:</strong> ${this.esc(m.title)}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div style="font-size:0.74rem; color:var(--text-muted); padding:4px 0;">
+            Brak zaplanowanych posiłków na dziś — kliknij <strong>🥕 Plan posiłków</strong>, aby zaplanować menu.
+          </div>
+        `}
+      </div>
+    `;
+  },
+
+  toggleDailyMealsEnabled() {
+    const mc = Store.state.mealsConfig;
+    if (!mc) return;
+    mc.dailyMealsEnabled = mc.dailyMealsEnabled === false;
+    this.touchMealsConfigStamp();
+    if (!mc.dailyMealsEnabled) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isDailyMealsTask);
+    } else {
+      this.processDueReminders();
+    }
+    this.save();
+    this.renderAll();
+  },
+
   renderShoppingCardWidget(t) {
     const shopDate = t.shopDate || t.scheduledDate || this.today();
     const info = this.getShoppingListForDate(shopDate);
@@ -5338,6 +5506,7 @@ const App = {
   clearMealSlot(dateStr, slotKey) {
     if (!confirm('Czy na pewno chcesz wyczyścić ten zaplanowany posiłek?')) return;
     this.setMealSlotData(dateStr, slotKey, '', '', false, '');
+    this.processDueReminders();
     this.save();
     this.closeModal();
     this.renderAll();
@@ -5447,8 +5616,11 @@ const App = {
             </p>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn ${mc.dailyMealsEnabled !== false ? 'btn-primary' : ''}" onclick="App.toggleDailyMealsEnabled()" title="Automatyczne przypomnienie w Ćwiartce II o posiłkach na dziś">
+              ${mc.dailyMealsEnabled !== false ? '🍽️ Posiłki na dziś (Q2): WŁ' : '🍽️ Posiłki na dziś (Q2): WYŁ'}
+            </button>
             <button type="button" class="btn ${mc.enabled !== false ? 'btn-primary' : ''}" onclick="App.toggleShoppingEnabled()">
-              ${mc.enabled !== false ? '🔔 Przypomnienia WŁĄCZONE' : '🔕 Przypomnienia wyłączone'}
+              ${mc.enabled !== false ? '🔔 Zakupy WŁĄCZONE' : '🔕 Zakupy wyłączone'}
             </button>
           </div>
         </div>
