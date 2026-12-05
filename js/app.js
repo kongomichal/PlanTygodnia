@@ -1450,11 +1450,13 @@ const App = {
       }
     }
 
-    // 2b-bis. Dzienne przypomnienie w Ćwiartce II: jakie posiłki są do zrobienia na dziś
+    // 2b-bis. Dzienne przypomnienie: jakie posiłki są do zrobienia na dziś (z wyborem dni tygodnia, ćwiartki i filaru)
     if (mc && mc.dailyMealsEnabled !== false) {
       if (!Array.isArray(mc.doneMealDates)) mc.doneMealDates = [];
       if (!Array.isArray(mc.dismissedMealDates)) mc.dismissedMealDates = [];
       if (!Array.isArray(mc.spawnedMealDates)) mc.spawnedMealDates = [];
+      const mealDays = Array.isArray(mc.dailyMealsDays) ? mc.dailyMealsDays : [0, 1, 2, 3, 4, 5, 6];
+      const isTodayMealDay = mealDays.includes(D.dow(today));
 
       // Usuń nieaktualne przypomnienia z poprzednich dni (dzienne posiłki dotyczą bieżącego dnia)
       const beforeMealsLen = (Store.state.tasks || []).length;
@@ -1470,10 +1472,10 @@ const App = {
       const dailyMealTaskId = `t_meals_${today}`;
       const hasTodayMealsTask = (Store.state.tasks || []).some(t => t && t.isDailyMealsTask && (t.mealDate === today || t.id === dailyMealTaskId));
 
-      if (todaysMeals.length === 0 && hasTodayMealsTask) {
+      if ((!isTodayMealDay || todaysMeals.length === 0) && hasTodayMealsTask) {
         Store.state.tasks = (Store.state.tasks || []).filter(t => !(t && t.isDailyMealsTask && (t.mealDate === today || t.id === dailyMealTaskId) && !t.restoredFromArchive));
         changed = true;
-      } else if (todaysMeals.length > 0 && !hasTodayMealsTask) {
+      } else if (isTodayMealDay && todaysMeals.length > 0 && !hasTodayMealsTask) {
         const doneToday = mc.doneMealDates.includes(today);
         const dismissedToday = mc.dismissedMealDates.includes(today) || Boolean(Store.state.deleted && Store.state.deleted['tasks:' + dailyMealTaskId]);
         if (!doneToday && !dismissedToday) {
@@ -1481,8 +1483,8 @@ const App = {
             id: dailyMealTaskId,
             title: '🍽️ Posiłki na dziś',
             note: '',
-            roleId: mc.roleId || 'r1',
-            q: 2,
+            roleId: mc.dailyMealsRoleId || mc.roleId || 'r1',
+            q: Number(mc.dailyMealsQ) || 2,
             scheduledDate: today,
             isDailyMealsTask: true,
             mealDate: today,
@@ -4812,14 +4814,35 @@ const App = {
     return '';
   },
 
+  parseQtyToken(rawNum) {
+    const str = String(rawNum || '').trim();
+    const fracMatch = str.match(/^(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)$/);
+    if (fracMatch) {
+      const a = parseFloat(fracMatch[1].replace(',', '.'));
+      const b = parseFloat(fracMatch[2].replace(',', '.'));
+      if (b > 0) return a / b;
+    }
+    return parseFloat(str.replace(',', '.'));
+  },
+
   parseIngredientToken(rawToken) {
     const cleaned = String(rawToken || '').replace(/^[\s•\-*]+/, '').trim();
     if (!cleaned) return null;
 
-    // Wariant 1: ilość na początku, np. "2x jajka", "2 x jajka", "4 szt. jajka", "200g szynka", "0,5 kg kurczak"
-    const leadMatch = cleaned.match(/^(\d+(?:[.,]\d+)?)\s*(x|×|szt\.?|g|dag|kg|ml|l|opak\.?|op\.?|plastr(?:y|ów|ow)?|łyżk(?:a|i)|kromk(?:a|i))?\s+(.+)$/i);
+    // Wariant 0: x przed liczbą / ułamkiem, np. "x2 jajko", "x0,5 paczki kabanos", "x1/4 paczka sera"
+    const xLeadMatch = cleaned.match(/^(?:x|×)\s*(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?)\s+(.+)$/i);
+    if (xLeadMatch) {
+      const qty = this.parseQtyToken(xLeadMatch[1]);
+      const name = xLeadMatch[2].trim();
+      if (qty > 0 && name) {
+        return { qty, unit: 'x', hasExplicitQty: true, name, normName: this.normSearch(name) };
+      }
+    }
+
+    // Wariant 1: ilość na początku, np. "2x jajka", "2 x jajka", "1/4 paczka sera", "4 szt. jajka", "200g szynka", "0,5 kg kurczak"
+    const leadMatch = cleaned.match(/^(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?)\s*(x|×|szt\.?|g|dag|kg|ml|l|opak\.?|op\.?|plastr(?:y|ów|ow)?|łyżk(?:a|i)|kromk(?:a|i))?\s+(.+)$/i);
     if (leadMatch) {
-      const qty = parseFloat(leadMatch[1].replace(',', '.'));
+      const qty = this.parseQtyToken(leadMatch[1]);
       const rawUnit = (leadMatch[2] || 'x').toLowerCase().replace(/\.$/, '');
       const unit = (rawUnit === '×' || rawUnit === 'szt' || rawUnit === 'x') ? 'x' : rawUnit;
       const name = leadMatch[3].trim();
@@ -5112,6 +5135,53 @@ const App = {
     } else {
       this.processDueReminders();
     }
+    this.save();
+    this.renderAll();
+  },
+
+  toggleDailyMealWeekday(dowIdx) {
+    const mc = Store.state.mealsConfig;
+    if (!mc) return;
+    if (!Array.isArray(mc.dailyMealsDays)) mc.dailyMealsDays = [0, 1, 2, 3, 4, 5, 6];
+    const today = this.today();
+    const i = mc.dailyMealsDays.indexOf(dowIdx);
+    if (i >= 0) {
+      mc.dailyMealsDays.splice(i, 1);
+      if (D.dow(today) === dowIdx) {
+        Store.state.tasks = (Store.state.tasks || []).filter(t => !(t.isDailyMealsTask && t.mealDate === today));
+        mc.spawnedMealDates = (mc.spawnedMealDates || []).filter(d => d !== today);
+      }
+    } else {
+      mc.dailyMealsDays.push(dowIdx);
+      if (D.dow(today) === dowIdx) {
+        mc.spawnedMealDates = (mc.spawnedMealDates || []).filter(d => d !== today);
+        mc.dismissedMealDates = (mc.dismissedMealDates || []).filter(d => d !== today);
+        if (Store.state.deleted) delete Store.state.deleted[`tasks:t_meals_${today}`];
+      }
+    }
+    mc.dailyMealsDays.sort((a, b) => a - b);
+    this.touchMealsConfigStamp();
+    this.processDueReminders();
+    this.save();
+    this.renderAll();
+  },
+
+  setDailyMealsQ(qVal) {
+    const mc = Store.state.mealsConfig;
+    if (!mc) return;
+    mc.dailyMealsQ = Math.min(4, Math.max(1, parseInt(qVal, 10) || 2));
+    (Store.state.tasks || []).forEach(t => { if (t.isDailyMealsTask) t.q = mc.dailyMealsQ; });
+    this.touchMealsConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  setDailyMealsRole(roleId) {
+    const mc = Store.state.mealsConfig;
+    if (!mc) return;
+    mc.dailyMealsRoleId = roleId || 'r1';
+    (Store.state.tasks || []).forEach(t => { if (t.isDailyMealsTask) t.roleId = mc.dailyMealsRoleId; });
+    this.touchMealsConfigStamp();
     this.save();
     this.renderAll();
   },
@@ -5593,8 +5663,9 @@ const App = {
     if (!root) return;
 
     const today = this.today();
-    const mc = Store.state.mealsConfig || { enabled: true, shoppingDays: [2, 5], windowMode: 'from_today', q: 2, roleId: 'r1' };
+    const mc = Store.state.mealsConfig || { enabled: true, dailyMealsEnabled: true, shoppingDays: [2, 5], dailyMealsDays: [0, 1, 2, 3, 4, 5, 6], windowMode: 'from_today', q: 2, roleId: 'r1', dailyMealsQ: 2, dailyMealsRoleId: 'r1' };
     const shopDays = Array.isArray(mc.shoppingDays) ? mc.shoppingDays : [2, 5];
+    const dailyMealDays = Array.isArray(mc.dailyMealsDays) ? mc.dailyMealsDays : [0, 1, 2, 3, 4, 5, 6];
     const dowShort = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
     const dowFull = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
 
@@ -5616,8 +5687,8 @@ const App = {
             </p>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn ${mc.dailyMealsEnabled !== false ? 'btn-primary' : ''}" onclick="App.toggleDailyMealsEnabled()" title="Automatyczne przypomnienie w Ćwiartce II o posiłkach na dziś">
-              ${mc.dailyMealsEnabled !== false ? '🍽️ Posiłki na dziś (Q2): WŁ' : '🍽️ Posiłki na dziś (Q2): WYŁ'}
+            <button type="button" class="btn ${mc.dailyMealsEnabled !== false ? 'btn-primary' : ''}" onclick="App.toggleDailyMealsEnabled()" title="Włącz/wyłącz codzienne przypomnienie o posiłkach na dziś">
+              ${mc.dailyMealsEnabled !== false ? `🍽️ Posiłki na dziś (Q${mc.dailyMealsQ || 2}): WŁ` : `🍽️ Posiłki na dziś (Q${mc.dailyMealsQ || 2}): WYŁ`}
             </button>
             <button type="button" class="btn ${mc.enabled !== false ? 'btn-primary' : ''}" onclick="App.toggleShoppingEnabled()">
               ${mc.enabled !== false ? '🔔 Zakupy WŁĄCZONE' : '🔕 Zakupy wyłączone'}
@@ -5625,7 +5696,7 @@ const App = {
           </div>
         </div>
 
-        <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:12px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md); margin-bottom:16px;">
+        <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:12px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md); margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span style="font-size:0.76rem; font-weight:800; color:var(--text-muted);">📆 Dni zakupów:</span>
             <div class="week-dots">
@@ -5653,6 +5724,30 @@ const App = {
             </select>
             <select class="input-clean" style="width:auto; padding:5px 8px; font-size:0.75rem; font-weight:600;" onchange="App.setShoppingRole(this.value)">
               ${Store.state.roles.map(r => `<option value="${r.id}" ${mc.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:12px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md); margin-bottom:16px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:0.76rem; font-weight:800; color:var(--text-muted);">🍽️ Dni posiłków:</span>
+            <div class="week-dots">
+              ${dowShort.map((lbl, idx) => `
+                <button type="button" class="dot-btn ${dailyMealDays.includes(idx) ? 'done' : ''}" onclick="App.toggleDailyMealWeekday(${idx})" title="Włącz/wyłącz przypomnienie o posiłkach w ten dzień">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:0.75rem; font-weight:700; color:var(--text-muted);">Gdzie wskakuje:</span>
+            <select class="input-clean" style="width:auto; padding:5px 8px; font-size:0.75rem; font-weight:700;" onchange="App.setDailyMealsQ(this.value)">
+              <option value="1" ${(mc.dailyMealsQ || 2) === 1 ? 'selected' : ''}>🔥 Q1</option>
+              <option value="2" ${(mc.dailyMealsQ || 2) === 2 ? 'selected' : ''}>💎 Q2</option>
+              <option value="3" ${(mc.dailyMealsQ || 2) === 3 ? 'selected' : ''}>⚡ Q3</option>
+              <option value="4" ${(mc.dailyMealsQ || 2) === 4 ? 'selected' : ''}>🗑️ Q4</option>
+            </select>
+            <select class="input-clean" style="width:auto; padding:5px 8px; font-size:0.75rem; font-weight:600;" onchange="App.setDailyMealsRole(this.value)">
+              ${Store.state.roles.map(r => `<option value="${r.id}" ${(mc.dailyMealsRoleId || mc.roleId) === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
             </select>
           </div>
         </div>

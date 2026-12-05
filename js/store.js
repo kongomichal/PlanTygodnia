@@ -265,6 +265,9 @@ const Store = {
     const rawShopDays = Array.isArray(mc.shoppingDays)
       ? [...new Set(mc.shoppingDays.map(n => parseInt(n, 10)).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b)
       : [2, 5];
+    const rawDailyMealDays = Array.isArray(mc.dailyMealsDays)
+      ? [...new Set(mc.dailyMealsDays.map(n => parseInt(n, 10)).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b)
+      : [0, 1, 2, 3, 4, 5, 6];
     const cleanChecked = {};
     if (mc.checkedItems && typeof mc.checkedItems === 'object') {
       Object.keys(mc.checkedItems).sort().forEach(dk => {
@@ -283,13 +286,18 @@ const Store = {
         }
       });
     }
+    const resolvedShopRole = (mc.roleId && s.roles.some(r => r.id === mc.roleId)) ? mc.roleId : 'r1';
+    const resolvedDailyMealRole = (mc.dailyMealsRoleId && s.roles.some(r => r.id === mc.dailyMealsRoleId)) ? mc.dailyMealsRoleId : resolvedShopRole;
     s.mealsConfig = {
       enabled: mc.enabled !== false,
       dailyMealsEnabled: mc.dailyMealsEnabled !== false,
       shoppingDays: rawShopDays,
+      dailyMealsDays: rawDailyMealDays,
       windowMode: mc.windowMode === 'next_days' ? 'next_days' : 'from_today',
       q: Math.min(4, Math.max(1, parseInt(mc.q, 10) || 2)),
-      roleId: (mc.roleId && s.roles.some(r => r.id === mc.roleId)) ? mc.roleId : 'r1',
+      roleId: resolvedShopRole,
+      dailyMealsQ: Math.min(4, Math.max(1, parseInt(mc.dailyMealsQ, 10) || 2)),
+      dailyMealsRoleId: resolvedDailyMealRole,
       doneShopDates: Array.isArray(mc.doneShopDates) ? [...new Set(mc.doneShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       dismissedShopDates: Array.isArray(mc.dismissedShopDates) ? [...new Set(mc.dismissedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       spawnedShopDates: Array.isArray(mc.spawnedShopDates) ? [...new Set(mc.spawnedShopDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],

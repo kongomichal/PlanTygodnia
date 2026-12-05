@@ -861,9 +861,28 @@ test('Przypomnienie w Ćwiartce II: pokazuje posiłki na dziś, pozwala odhacza�
   const cardHtmlAfter = ctx.App.renderTaskCardHtml(dailyMealsTasks[0], today, true);
   assert.ok(cardHtmlAfter.includes('1/2'));
 
+  // Wyłączenie dzisiejszego dnia tygodnia w "Dni posiłków" usuwa przypomnienie z Matrycy, a ponowne włączenie przywraca
+  const todayDow = ctx.D.dow(today);
+  ctx.App.toggleDailyMealWeekday(todayDow);
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isDailyMealsTask).length, 0, 'Wyłączony dzień tygodnia nie powinien pokazywać przypomnienia');
+  ctx.App.toggleDailyMealWeekday(todayDow);
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isDailyMealsTask).length, 1, 'Ponownie włączony dzień tygodnia powinien od razu pokazać przypomnienie');
+
+  // Panel "🍽️ Dni posiłków:" widoczny w zakładce Posiłki + parsowanie x2 / x0,5 / x1/4
+  ctx.App.renderMeals();
+  assert.ok(ctx._elements.get('mealsModuleRoot').innerHTML.includes('Dni posiłków:'));
+  const aggX = ctx.App.aggregateIngredients([
+    { rawIngredients: 'x2 jajko\nx0,5 paczki kabanos\nx1/4 paczka sera' },
+    { rawIngredients: 'x2 jajko\nx0,5 paczki kabanos\nx1/4 paczka sera' }
+  ]);
+  assert.strictEqual(aggX.find(i => i.name === 'jajko').label, '4x jajko');
+  assert.strictEqual(aggX.find(i => i.name === 'paczki kabanos').label, '1x paczki kabanos');
+  assert.strictEqual(aggX.find(i => i.name === 'paczka sera').label, '0,5x paczka sera');
+
   // Odhaczenie całego zadania na komputerze -> archiwizacja i brak powrotu na telefonie po Store.merge
   const phoneState = JSON.parse(JSON.stringify(ctx.Store.state));
-  ctx.App.doneTask(dailyMealsTasks[0].id);
+  const activeDaily = ctx.Store.state.tasks.find(t => t.isDailyMealsTask);
+  ctx.App.doneTask(activeDaily.id);
   assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isDailyMealsTask).length, 0);
   assert.ok(ctx.Store.state.mealsConfig.doneMealDates.includes(today));
 
