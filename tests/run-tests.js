@@ -108,7 +108,11 @@ function createSandbox() {
           id === 'welcomeQuote' ||
           id === 'welcomeConfirmBtn' ||
           id === 'welcomeTimerBarFill' ||
-          id === 'welcomeTimerHint'
+          id === 'welcomeTimerHint' ||
+          id === 'modalRoot' ||
+          id === 'modalIngAddInput' ||
+          id === 'modalIngredientsList' ||
+          id === 'modalIngredientsCount'
         ) {
           if (!elements.has(id)) elements.set(id, makeEl(id));
           return elements.get(id);
@@ -765,6 +769,60 @@ test('Kalendarz firmowy (💼): osobny kalendarz miesięczny i tygodniowy dla pr
   assert.strictEqual(merged.workEvents.length, 2);
   assert.strictEqual(merged.workEvents.find(w => w.id === ev1.id).done, true);
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
+});
+
+// 20. Ustrukturyzowana lista mini-przypomnień (składniki posiłków) zamiast wolnego notatnika
+test('Lista zakupów dania: ustrukturyzowane mini-przypomnienia, poprawne parsowanie (0,5 kg / myślniki) i wyświetlanie osobno', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.dishes = [
+    { id: 'dsh_sushi', name: 'Sushi gotowe', ingredients: '- Sushi\n- Sos sojowy', createdAt: 1 }
+  ];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  // Parsowanie: przecinki dziesiętne (0,5 kg), myślniki w jednej linii i zwykłe przecinki
+  const parsed = [...ctx.App.parseIngredientList('0,5 kg kurczak, - ryż - awokado\n• 2x jajka')];
+  assert.deepStrictEqual(parsed, ['0,5 kg kurczak', 'ryż', 'awokado', '2x jajka']);
+
+  // Otwarcie modala dania — brak <textarea name="ingredients">, są osobne mini-przypomnienia .ing-reminder-row
+  ctx.App.openDishModal('dsh_sushi');
+  const modalHtml = ctx._elements.get('modalRoot').innerHTML;
+  assert.ok(!modalHtml.includes('<textarea'), 'Modal dania nie powinien już mieć pola textarea (wolnego notatnika)');
+  assert.ok(modalHtml.includes('ing-reminder-row'), 'Modal dania powinien renderować osobne mini-przypomnienia');
+  assert.deepStrictEqual([...ctx.App.modalIngredients], ['Sushi', 'Sos sojowy']);
+
+  // Dodanie nowego produktu przez pole dodawania, edycja istniejącego i usunięcie jednego
+  ctx.document.getElementById('modalIngAddInput').value = 'Imbir marynowany';
+  ctx.App.addModalIngredientFromInput();
+  assert.deepStrictEqual([...ctx.App.modalIngredients], ['Sushi', 'Sos sojowy', 'Imbir marynowany']);
+
+  ctx.App.updateModalIngredient(0, '2x Sushi');
+  ctx.App.removeModalIngredient(1);
+  assert.deepStrictEqual([...ctx.App.modalIngredients], ['2x Sushi', 'Imbir marynowany']);
+
+  // Zapis dania (z dodatkowym niewysłanym produktem w polu input — nie może zginąć)
+  ctx.document.getElementById('modalIngAddInput').value = 'Wasabi';
+  ctx.App.saveDish('dsh_sushi', { name: { value: 'Sushi gotowe' } });
+  const savedDish = ctx.Store.state.dishes.find(d => d.id === 'dsh_sushi');
+  assert.strictEqual(savedDish.ingredients, '2x Sushi\nImbir marynowany\nWasabi');
+
+  // Renderowanie bazy dań — każdy składnik jako osobny mini-kafelek .dish-ing-mini-card
+  ctx.App.renderMeals();
+  const mealsHtml = ctx._elements.get('mealsModuleRoot').innerHTML;
+  assert.ok(mealsHtml.includes('dish-ing-mini-card'), 'Baza dań powinna wyświetlać każdy składnik osobno');
+  assert.ok(mealsHtml.includes('2x Sushi') && mealsHtml.includes('Imbir marynowany') && mealsHtml.includes('Wasabi'));
+
+  // Agregacja zakupów łapie 100% elementów włącznie z ułamkami (0,5 kg + 0,5 kg = 1kg)
+  const agg = ctx.App.aggregateIngredients([
+    { rawIngredients: '0,5 kg kurczak\n2x Sushi' },
+    { rawIngredients: '0,5 kg kurczak\n1x Sushi' }
+  ]);
+  const chicken = agg.find(x => x.name.toLowerCase().includes('kurczak'));
+  const sushi = agg.find(x => x.name.toLowerCase().includes('sushi'));
+  assert.ok(chicken && chicken.qty === 1 && chicken.unit === 'kg', 'Powinno zsumować 0,5 kg + 0,5 kg = 1 kg');
+  assert.ok(sushi && sushi.qty === 3 && sushi.unit === 'x', 'Powinno zsumować 2x + 1x = 3x Sushi');
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

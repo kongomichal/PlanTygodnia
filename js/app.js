@@ -3855,20 +3855,6 @@ const App = {
     this.touchBooksConfigStamp();
     if (!bc.enabled) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
-    }
-
-    if (item.isPeopleTask) {
-      const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
-      restoredTask.isPeopleTask = true;
-      restoredTask.personId = item.personId || null;
-      restoredTask.peopleWeek = targetWeek;
-      restoredTask.restoredFromArchive = true;
-      if (Store.state.peopleConfig) {
-        const pc = Store.state.peopleConfig;
-        if (Array.isArray(pc.doneWeeks)) pc.doneWeeks = pc.doneWeeks.filter(w => w !== targetWeek);
-        if (Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = pc.dismissedWeeks.filter(w => w !== targetWeek);
-      }
-      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
     } else {
       this.processDueReminders();
     }
@@ -4770,13 +4756,35 @@ const App = {
     return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',');
   },
 
+  parseIngredientList(raw) {
+    if (Array.isArray(raw)) {
+      return raw
+        .map(s => String(s || '').replace(/^[\s•\-*–—]+/, '').trim())
+        .filter(Boolean);
+    }
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    const out = [];
+    // Dzieli po nowych liniach, średnikach i przecinkach (z wyjątkiem przecinków dziesiętnych np. "0,5 kg")
+    const chunks = text.split(/\r?\n|;|,(?!\d)/);
+    chunks.forEach(chunk => {
+      // Rozdziela również listy wpisane w jednej linii z myślnikami/kropkami np. "- jajka - mleko"
+      const subParts = chunk.split(/\s+[-•*–—]\s+/);
+      subParts.forEach(part => {
+        const clean = part.replace(/^[\s•\-*–—]+/, '').trim();
+        if (clean) out.push(clean);
+      });
+    });
+    return out;
+  },
+
   aggregateIngredients(mealEntries) {
     // mealEntries: [{ rawIngredients, sourceLabel }]
     const groups = new Map();
     (mealEntries || []).forEach(me => {
-      const raw = String((me && me.rawIngredients) ?? me ?? '');
+      const raw = (me && me.rawIngredients !== undefined) ? me.rawIngredients : (me ?? '');
       const sourceLabel = (me && me.sourceLabel) ? String(me.sourceLabel) : '';
-      const tokens = raw.split(/\r?\n|,|;/).map(s => s.trim()).filter(Boolean);
+      const tokens = this.parseIngredientList(raw);
       tokens.forEach(tok => {
         const parsed = this.parseIngredientToken(tok);
         if (!parsed || !parsed.normName) return;
@@ -4983,39 +4991,6 @@ const App = {
     this.touchMealsConfigStamp();
     if (!mc.enabled) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isShoppingTask);
-    }
-
-    if (item.isBookTask) {
-      const targetBookDate = item.bookDate || item.scheduledDate || today;
-      restoredTask.isBookTask = true;
-      restoredTask.bookId = item.bookId || (this.getActiveReadingBook()?.id || null);
-      restoredTask.bookDate = targetBookDate;
-      restoredTask.restoredFromArchive = true;
-      restoredTask.restoredDoneDay = doneDayStr;
-      if (Store.state.booksConfig) {
-        const bc = Store.state.booksConfig;
-        if (Array.isArray(bc.doneBookDates)) {
-          bc.doneBookDates = bc.doneBookDates.filter(d => d !== targetBookDate && d !== doneDayStr);
-        }
-        if (Array.isArray(bc.dismissedBookDates)) {
-          bc.dismissedBookDates = bc.dismissedBookDates.filter(d => d !== targetBookDate && d !== doneDayStr);
-        }
-      }
-      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
-    }
-
-    if (item.isPeopleTask) {
-      const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
-      restoredTask.isPeopleTask = true;
-      restoredTask.personId = item.personId || null;
-      restoredTask.peopleWeek = targetWeek;
-      restoredTask.restoredFromArchive = true;
-      if (Store.state.peopleConfig) {
-        const pc = Store.state.peopleConfig;
-        if (Array.isArray(pc.doneWeeks)) pc.doneWeeks = pc.doneWeeks.filter(w => w !== targetWeek);
-        if (Array.isArray(pc.dismissedWeeks)) pc.dismissedWeeks = pc.dismissedWeeks.filter(w => w !== targetWeek);
-      }
-      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
     } else {
       this.processDueReminders();
     }
@@ -5113,6 +5088,111 @@ const App = {
     this.renderAll();
   },
 
+  modalIngredients: [],
+
+  formatIngredientCountLabel(count) {
+    if (count === 1) return '1 produkt';
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return `${count} produkty`;
+    return `${count} produktów`;
+  },
+
+  renderModalIngredientsItemsHtml() {
+    const list = Array.isArray(this.modalIngredients) ? this.modalIngredients : [];
+    if (!list.length) {
+      return `<div class="ing-reminders-empty">Brak produktów — wpisz pierwszy powyżej i naciśnij Enter lub „+ Dodaj”.</div>`;
+    }
+    return list.map((item, idx) => `
+      <div class="ing-reminder-row">
+        <span class="ing-reminder-box" aria-hidden="true"></span>
+        <input type="text" class="ing-reminder-input" value="${this.esc(item)}" oninput="App.updateModalIngredient(${idx}, this.value)" onkeydown="if(event.key==='Enter'){ event.preventDefault(); document.getElementById('modalIngAddInput')?.focus(); }" placeholder="Nazwa produktu..." aria-label="Produkt ${idx + 1}">
+        <button type="button" class="ing-reminder-del" onclick="App.removeModalIngredient(${idx})" title="Usuń produkt">✕</button>
+      </div>
+    `).join('');
+  },
+
+  renderModalIngredientsEditorHtml(labelText, showTip = false) {
+    const count = (this.modalIngredients || []).length;
+    return `
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+          <label for="modalIngAddInput" style="font-size:0.74rem; font-weight:700; color:var(--text-muted);">${labelText}</label>
+          <span id="modalIngredientsCount" class="ing-count-badge">${this.formatIngredientCountLabel(count)}</span>
+        </div>
+        <div class="ing-add-bar">
+          <input type="text" id="modalIngAddInput" class="input-clean" placeholder="Dodaj produkt (np. 2x jajka, 200g szynka, pomidor)..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); App.addModalIngredientFromInput(); }">
+          <button type="button" class="btn btn-primary" style="padding:8px 14px; white-space:nowrap;" onclick="App.addModalIngredientFromInput()">+ Dodaj</button>
+        </div>
+        <div id="modalIngredientsList" class="ing-reminders-list">
+          ${this.renderModalIngredientsItemsHtml()}
+        </div>
+        ${showTip ? `
+          <div style="font-size:0.7rem; color:var(--text-dim); margin-top:6px;">
+            💡 Każdy produkt dodaj jako osobny element — system automatycznie zsumuje powtarzające się składniki (np. „2x jajka” + „2x jajka” = <strong>4x jajka</strong>).
+          </div>
+        ` : ''}
+      </div>
+    `;
+  },
+
+  refreshModalIngredientsUI() {
+    const listEl = document.getElementById('modalIngredientsList');
+    if (listEl) listEl.innerHTML = this.renderModalIngredientsItemsHtml();
+    const countEl = document.getElementById('modalIngredientsCount');
+    if (countEl) countEl.textContent = this.formatIngredientCountLabel((this.modalIngredients || []).length);
+  },
+
+  setModalIngredients(raw) {
+    this.modalIngredients = this.parseIngredientList(raw);
+    this.refreshModalIngredientsUI();
+  },
+
+  addModalIngredientFromInput() {
+    const inp = document.getElementById('modalIngAddInput');
+    if (!inp) return;
+    const raw = String(inp.value || '').trim();
+    if (!raw) {
+      inp.focus();
+      return;
+    }
+    const parsed = this.parseIngredientList(raw);
+    if (!Array.isArray(this.modalIngredients)) this.modalIngredients = [];
+    parsed.forEach(item => this.modalIngredients.push(item));
+    inp.value = '';
+    this.refreshModalIngredientsUI();
+    inp.focus();
+  },
+
+  updateModalIngredient(idx, value) {
+    if (!Array.isArray(this.modalIngredients)) return;
+    if (idx >= 0 && idx < this.modalIngredients.length) {
+      this.modalIngredients[idx] = String(value || '');
+    }
+  },
+
+  removeModalIngredient(idx) {
+    if (!Array.isArray(this.modalIngredients)) return;
+    if (idx >= 0 && idx < this.modalIngredients.length) {
+      this.modalIngredients.splice(idx, 1);
+      this.refreshModalIngredientsUI();
+    }
+  },
+
+  collectModalIngredients() {
+    const items = Array.isArray(this.modalIngredients) ? [...this.modalIngredients] : [];
+    const inp = document.getElementById('modalIngAddInput');
+    if (inp && String(inp.value || '').trim()) {
+      items.push(String(inp.value).trim());
+      inp.value = '';
+    }
+    const clean = [];
+    items.forEach(entry => {
+      this.parseIngredientList(entry).forEach(part => clean.push(part));
+    });
+    return clean.join('\n');
+  },
+
   openMealSlotModal(dateStr, slotKey) {
     const root = document.getElementById('modalRoot');
     if (!root) return;
@@ -5122,14 +5202,16 @@ const App = {
     const dishes = Store.state.dishes || [];
     const dowName = D.DOW_LONG[D.dow(dateStr)];
 
+    this.modalIngredients = this.parseIngredientList(currentIng);
+
     root.innerHTML = `
       <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
-        <div class="modal" style="max-width:540px;">
+        <div class="modal" style="max-width:560px;">
           <div class="modal-header">
             <div>
               <h3 style="font-size:1.08rem; font-weight:800;">${slotMeta.icon} ${slotMeta.label} — ${dowName} (${dateStr})</h3>
               <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
-                Wybierz gotowe danie z bazy lub wpisz nazwę i listę produktów potrzebnych do zakupów.
+                Wybierz gotowe danie z bazy lub wpisz nazwę i dodaj poszczególne produkty do listy zakupów.
               </p>
             </div>
             <button type="button" class="btn" onclick="App.closeModal()">✕</button>
@@ -5155,13 +5237,7 @@ const App = {
               <input type="text" name="title" class="input-clean" style="font-weight:700;" value="${this.esc(current.title || '')}" placeholder="np. Jajecznica na szynce, Kurczak z ryżem, Owsianka..." required autofocus>
             </div>
 
-            <div>
-              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🛒 Szczegółowa lista zakupów do tego dania:</label>
-              <textarea name="ingredients" class="input-clean" rows="3" style="resize:vertical; font-size:0.82rem;" placeholder="Wpisz po przecinku lub w nowych liniach, np.&#10;2x jajka, szynka, 1x pomidor, szczypiorek">${this.esc(currentIng)}</textarea>
-              <div style="font-size:0.7rem; color:var(--text-dim); margin-top:4px;">
-                💡 System automatycznie zsumuje powtarzające się składniki (np. „2x jajka” we czwartek + „2x jajka” w piątek = <strong>4x jajka</strong> na liście zakupów).
-              </div>
-            </div>
+            ${this.renderModalIngredientsEditorHtml('🛒 Lista produktów do kupienia (każdy osobno):', true)}
 
             <label style="display:flex; align-items:center; gap:8px; font-size:0.78rem; font-weight:600; cursor:pointer;">
               <input type="checkbox" name="saveToLibrary" checked style="width:16px; height:16px;">
@@ -5189,12 +5265,12 @@ const App = {
     if (!dish || !form) return;
     form.dishId.value = dish.id;
     form.title.value = dish.name;
-    form.ingredients.value = dish.ingredients || '';
+    this.setModalIngredients(dish.ingredients || '');
   },
 
   setMealSlotData(dateStr, slotKey, title, ingredients, saveToLibrary = true, dishIdHint = '') {
     const cleanTitle = String(title || '').trim();
-    const cleanIng = String(ingredients || '').trim();
+    const cleanIng = this.parseIngredientList(ingredients).join('\n');
     if (!Store.state.mealPlan) Store.state.mealPlan = {};
 
     if (!cleanTitle) {
@@ -5248,7 +5324,7 @@ const App = {
     if (!form) return;
     const title = form.title ? form.title.value.trim() : '';
     if (!title) return;
-    const ingredients = form.ingredients ? form.ingredients.value.trim() : '';
+    const ingredients = form.ingredients ? this.parseIngredientList(form.ingredients.value).join('\n') : this.collectModalIngredients();
     const saveToLib = form.saveToLibrary ? Boolean(form.saveToLibrary.checked) : true;
     const dishId = form.dishId ? form.dishId.value : '';
 
@@ -5271,10 +5347,11 @@ const App = {
     const root = document.getElementById('modalRoot');
     if (!root) return;
     const existing = dishId ? (Store.state.dishes || []).find(d => d.id === dishId) : null;
+    this.modalIngredients = this.parseIngredientList(existing ? existing.ingredients : '');
 
     root.innerHTML = `
       <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
-        <div class="modal" style="max-width:480px;">
+        <div class="modal" style="max-width:520px;">
           <div class="modal-header">
             <h3 style="font-size:1.05rem; font-weight:800;">${existing ? '✏️ Edytuj danie w bazie' : '🍽️ Nowe danie w bazie'}</h3>
             <button type="button" class="btn" onclick="App.closeModal()">✕</button>
@@ -5284,10 +5361,7 @@ const App = {
               <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Nazwa dania:</label>
               <input type="text" name="name" class="input-clean" style="font-weight:700;" value="${this.esc(existing ? existing.name : '')}" placeholder="np. Omlet królewski, Spaghetti Bolognese..." required autofocus>
             </div>
-            <div>
-              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Lista zakupów na 1 porcję / posiłek:</label>
-              <textarea name="ingredients" class="input-clean" rows="3" placeholder="np. 3x jajka, 50g szynka, szczypiorek, masło">${this.esc(existing ? existing.ingredients : '')}</textarea>
-            </div>
+            ${this.renderModalIngredientsEditorHtml('🛒 Lista zakupów na 1 porcję / posiłek (każdy produkt osobno):', true)}
             <div style="display:flex; justify-content:flex-end; gap:8px;">
               <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
               <button type="submit" class="btn btn-primary">✓ Zapisz danie</button>
@@ -5301,7 +5375,7 @@ const App = {
   saveDish(dishId, form) {
     const name = form.name ? form.name.value.trim() : '';
     if (!name) return;
-    const ingredients = form.ingredients ? form.ingredients.value.trim() : '';
+    const ingredients = form.ingredients ? this.parseIngredientList(form.ingredients.value).join('\n') : this.collectModalIngredients();
     if (!Array.isArray(Store.state.dishes)) Store.state.dishes = [];
 
     if (dishId) {
@@ -5497,7 +5571,7 @@ const App = {
                 ${this.MEAL_SLOTS.map(slot => {
                   const entry = dayData[slot.key];
                   const filled = Boolean(entry && String(entry.title || '').trim());
-                  const ing = filled ? this.resolveMealIngredients(entry) : '';
+                  const ingItems = filled ? this.parseIngredientList(this.resolveMealIngredients(entry)) : [];
                   return `
                     <div class="meal-slot-card ${filled ? 'filled' : ''}" onclick="App.openMealSlotModal('${dStr}', '${slot.key}')">
                       <div class="meal-slot-label">
@@ -5506,7 +5580,11 @@ const App = {
                       </div>
                       ${filled ? `
                         <div class="meal-slot-title">${this.esc(entry.title)}</div>
-                        ${ing ? `<div class="meal-slot-ing">🛒 ${this.esc(ing)}</div>` : ''}
+                        ${ingItems.length ? `
+                          <div class="meal-slot-ing-list">
+                            ${ingItems.map(it => `<div class="meal-slot-ing-item"><span class="dish-ing-dot"></span><span>${this.esc(it)}</span></div>`).join('')}
+                          </div>
+                        ` : ''}
                       ` : `
                         <div style="font-size:0.71rem; color:var(--text-dim);">+ Wybierz / wpisz...</div>
                       `}
@@ -5533,18 +5611,33 @@ const App = {
 
         ${dishes.length ? `
           <div class="dishes-lib-grid">
-            ${dishes.map(d => `
+            ${dishes.map(d => {
+              const ingItems = this.parseIngredientList(d.ingredients);
+              return `
               <div class="dish-lib-card">
                 <div>
-                  <div style="font-weight:800; font-size:0.86rem;">🍽️ ${this.esc(d.name)}</div>
-                  <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px; white-space:pre-wrap;">${d.ingredients ? '🛒 ' + this.esc(d.ingredients) : '<span style="color:var(--text-dim);">Brak wpisanych składników</span>'}</div>
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <div style="font-weight:800; font-size:0.86rem;">🍽️ ${this.esc(d.name)}</div>
+                    ${ingItems.length ? `<span class="ing-count-badge">${ingItems.length}</span>` : ''}
+                  </div>
+                  ${ingItems.length ? `
+                    <div class="dish-ing-list">
+                      ${ingItems.map(it => `
+                        <div class="dish-ing-mini-card">
+                          <span class="dish-ing-dot"></span>
+                          <span>${this.esc(it)}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : `<div style="font-size:0.74rem; color:var(--text-dim); margin-top:6px;">Brak wpisanych składników</div>`}
                 </div>
                 <div style="display:flex; justify-content:flex-end; gap:6px; padding-top:6px; border-top:1px dashed var(--border);">
                   <button type="button" class="btn" style="padding:3px 9px; font-size:0.72rem;" onclick="App.openDishModal('${d.id}')">✏️ Edytuj</button>
                   <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.deleteDish('${d.id}')">✕</button>
                 </div>
               </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
         ` : `
           <div style="font-size:0.82rem; color:var(--text-dim); padding:10px 0;">
