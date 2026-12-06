@@ -865,16 +865,17 @@ test('Przypomnienie w Ćwiartce II: pokazuje posiłki na dziś, pozwala odhacza�
   assert.strictEqual(dailyMealsTasks[0].q, 2, 'Przypomnienie o posiłkach na dziś musi być w Ćwiartce II');
   assert.strictEqual(dailyMealsTasks[0].mealDate, today);
 
-  // Karta wyświetla dzisiejsze posiłki
+  // Karta wyświetla dzisiejsze posiłki jako osobne klikalne wiersze z checkboxem
   const cardHtml = ctx.App.renderTaskCardHtml(dailyMealsTasks[0], today, true);
   assert.ok(cardHtml.includes('Jajecznica na szynce') && cardHtml.includes('Kurczak z ryżem'));
+  assert.ok(cardHtml.includes('daily-meal-subitem') && cardHtml.includes('sub-check-btn'));
   assert.ok(cardHtml.includes('0/2'));
 
   // Odhaczenie pojedynczego posiłku (Śniadanie)
   ctx.App.toggleDailyMealSlotCheck(today, 'breakfast');
   assert.deepStrictEqual([...ctx.Store.state.mealsConfig.checkedMealSlots[today]], ['breakfast']);
   const cardHtmlAfter = ctx.App.renderTaskCardHtml(dailyMealsTasks[0], today, true);
-  assert.ok(cardHtmlAfter.includes('1/2'));
+  assert.ok(cardHtmlAfter.includes('1/2') && cardHtmlAfter.includes('Zrobione'));
 
   // Wyłączenie dzisiejszego dnia tygodnia w "Dni posiłków" usuwa przypomnienie z Matrycy, a ponowne włączenie przywraca
   const todayDow = ctx.D.dow(today);

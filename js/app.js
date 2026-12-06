@@ -5112,23 +5112,25 @@ const App = {
     const meals = this.getMealsForDay(mealDate);
     const checkedSet = new Set((Store.state.mealsConfig?.checkedMealSlots?.[mealDate]) || []);
     const doneCount = meals.filter(m => checkedSet.has(m.slot)).length;
+    const allDone = meals.length > 0 && doneCount === meals.length;
 
     return `
       <div class="book-tracker-box" style="border-color:var(--emerald-border);" onclick="event.stopPropagation()">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="font-size:0.74rem; font-weight:800; color:var(--text-main);">
-            🍽️ Do zrobienia dzisiaj: <strong>${doneCount}/${meals.length}</strong> ${meals.length === 1 ? 'posiłek' : (meals.length >= 2 && meals.length <= 4 ? 'posiłki' : 'posiłków')}
+          <span style="font-size:0.74rem; font-weight:800; color:${allDone ? 'var(--emerald)' : 'var(--text-main)'};">
+            ${allDone ? '✅ Wszystkie posiłki zrobione:' : '🍽️ Do zrobienia dzisiaj:'} <strong>${doneCount}/${meals.length}</strong> ${meals.length === 1 ? 'posiłek' : (meals.length >= 2 && meals.length <= 4 ? 'posiłki' : 'posiłków')}
           </span>
           <button type="button" class="btn" style="padding:2px 8px; font-size:0.7rem;" onclick="App.switchTab('meals')">🥕 Plan posiłków</button>
         </div>
         ${meals.length ? `
-          <div class="shopping-checklist-grid">
+          <div class="daily-meals-sublist">
             ${meals.map(m => {
               const isChecked = checkedSet.has(m.slot);
               return `
-                <div class="shopping-check-item ${isChecked ? 'checked' : ''}" onclick="App.toggleDailyMealSlotCheck('${mealDate}', '${this.esc(m.slot)}')" title="Kliknij, aby odhaczyć ten posiłek">
-                  <span>${isChecked ? '☑️' : '⬜'}</span>
-                  <span><strong>${m.icon} ${this.esc(m.slotLabel)}:</strong> ${this.esc(m.title)}</span>
+                <div class="daily-meal-subitem ${isChecked ? 'checked' : ''}" onclick="App.toggleDailyMealSlotCheck('${mealDate}', '${this.esc(m.slot)}')" title="${isChecked ? 'Kliknij, aby cofnąć odhaczenie' : 'Kliknij, aby odhaczyć ten posiłek'}">
+                  <button type="button" class="sub-check-btn ${isChecked ? 'checked' : ''}" aria-pressed="${isChecked ? 'true' : 'false'}" aria-label="Odhacz ${this.esc(m.slotLabel)}">${isChecked ? '✓' : ''}</button>
+                  <span class="daily-meal-subtext"><strong>${m.icon} ${this.esc(m.slotLabel)}:</strong> ${this.esc(m.title)}</span>
+                  ${isChecked ? `<span class="daily-meal-done-pill">✓ Zrobione</span>` : ''}
                 </div>
               `;
             }).join('')}

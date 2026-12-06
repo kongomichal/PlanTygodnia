@@ -1952,6 +1952,89 @@ button { cursor: pointer; }
   background: var(--surface-alt);
 }
 
+.daily-meals-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.daily-meal-subitem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.daily-meal-subitem:hover {
+  border-color: var(--emerald);
+}
+
+.daily-meal-subitem.checked {
+  background: var(--emerald-light);
+  border-color: var(--emerald-border);
+  opacity: 0.82;
+}
+
+.daily-meal-subitem.checked .daily-meal-subtext {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.daily-meal-subtext {
+  flex: 1;
+  min-width: 0;
+}
+
+.sub-check-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  padding: 0;
+  pointer-events: none;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.daily-meal-subitem:hover .sub-check-btn:not(.checked) {
+  border-color: var(--emerald);
+  background: var(--emerald-light);
+}
+
+.sub-check-btn.checked {
+  background: var(--emerald);
+  border-color: var(--emerald);
+}
+
+.daily-meal-done-pill {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--emerald);
+  background: var(--surface);
+  border: 1px solid var(--emerald-border);
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 .dishes-lib-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
