@@ -676,6 +676,21 @@ test('Ekran powitalny pokazuje wyłącznie Afirmację i Cytat, blokuje zamknięc
   other.welcomeAckDay = '';
   const merged = ctx.Store.merge(other, ctx.Store.state);
   assert.strictEqual(merged.welcomeAckDay, ctx.App.getCompassDayKey());
+
+  // Kolejka dzienna afirmacji: 4 różne afirmacje wyświetlają się po kolei dzień po dniu i zawijają po 4. dniu
+  ctx.Store.state.affirmations = [
+    { id: 'af1', text: 'Afirmacja A' },
+    { id: 'af2', text: 'Afirmacja B' },
+    { id: 'af3', text: 'Afirmacja C' },
+    { id: 'af4', text: 'Afirmacja D' }
+  ];
+  const d1 = ctx.App.getDailyAffirmationText('2026-12-06');
+  const d2 = ctx.App.getDailyAffirmationText('2026-12-07');
+  const d3 = ctx.App.getDailyAffirmationText('2026-12-08');
+  const d4 = ctx.App.getDailyAffirmationText('2026-12-09');
+  const d5 = ctx.App.getDailyAffirmationText('2026-12-10');
+  assert.strictEqual(new Set([d1, d2, d3, d4]).size, 4, 'Przez 4 kolejne dni powinny wyświetlić się 4 różne afirmacje');
+  assert.strictEqual(d5, d1, '5. dnia kolejka powinna zawinąć z powrotem do pierwszej afirmacji');
 });
 
 // 18. Moduł Bliscy & Rodzina (👥): tygodniowa rotacja osób, brak duplikatów w tym samym tygodniu i synchronizacja

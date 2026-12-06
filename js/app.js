@@ -107,6 +107,25 @@ const App = {
     return !this.isWelcomeAcknowledgedForDay(dayKey);
   },
 
+  getCompassDayNumber(dayKey = this.getCompassDayKey()) {
+    const parts = String(dayKey || '').split('-').map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      return Math.floor(Date.UTC(parts[0], parts[1] - 1, parts[2]) / 86400000);
+    }
+    return Math.floor(Date.now() / 86400000);
+  },
+
+  getDailyAffirmationText(dayKey = this.getCompassDayKey()) {
+    const list = Array.isArray(Store.state.affirmations) ? Store.state.affirmations : [];
+    if (!list.length) return 'Działam spokojnie i skutecznie.';
+    // Kolejka dzienna — każdego dnia o 4:00 przechodzi dokładnie o 1 pozycję dalej i zawija po końcu listy
+    const dayNum = this.getCompassDayNumber(dayKey);
+    const idx = ((dayNum % list.length) + list.length) % list.length;
+    const aItem = list[idx];
+    const txt = (typeof aItem === 'object' && aItem) ? aItem.text : aItem;
+    return String(txt || '').trim() || 'Działam spokojnie i skutecznie.';
+  },
+
   getDailyQuoteText(dayKey = this.getCompassDayKey()) {
     const list = Array.isArray(Store.state.quotes) ? Store.state.quotes : [];
     if (!list.length) return 'Najważniejsze jest to, aby najważniejsze rzeczy pozostały najważniejsze. — S. Covey';
@@ -122,10 +141,8 @@ const App = {
 
   renderWelcome(nowDate = new Date()) {
     const dayKey = this.getCompassDayKey(nowDate);
-    const firstAff = Store.state.affirmations?.[0];
-    const affText = typeof firstAff === 'object' ? firstAff.text : firstAff;
     const affEl = document.getElementById('welcomeAffirmation');
-    if (affEl) affEl.textContent = `„${affText || 'Działam spokojnie i skutecznie.'}”`;
+    if (affEl) affEl.textContent = `„${this.getDailyAffirmationText(dayKey)}”`;
 
     const quoteEl = document.getElementById('welcomeQuote');
     if (quoteEl) quoteEl.textContent = `„${this.getDailyQuoteText(dayKey)}”`;
