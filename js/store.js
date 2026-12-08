@@ -326,13 +326,14 @@ const Store = {
       if (b.isPastBook) {
         const yr = parseInt(b.readYear, 10);
         const safeYear = (!isNaN(yr) && yr >= 1950 && yr <= 2100) ? yr : (new Date().getFullYear() || 2026);
+        const pages = Math.max(0, parseInt(b.totalPages, 10) || parseInt(b.currentPage, 10) || 0);
         return {
           id: String(b.id),
           title: String(b.title).trim(),
           isPastBook: true,
           readYear: safeYear,
-          totalPages: 0,
-          currentPage: 0,
+          totalPages: pages,
+          currentPage: pages,
           startedAt: '',
           finishedAt: '',
           status: 'finished',
@@ -369,6 +370,7 @@ const Store = {
       activeDays: rawBookDays,
       q: Math.min(4, Math.max(1, parseInt(bc.q, 10) || 2)),
       roleId: (bc.roleId && s.roles.some(r => r.id === bc.roleId)) ? bc.roleId : 'r2',
+      histBooksImportedV1: Boolean(bc.histBooksImportedV1),
       doneBookDates: Array.isArray(bc.doneBookDates) ? [...new Set(bc.doneBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       dismissedBookDates: Array.isArray(bc.dismissedBookDates) ? [...new Set(bc.dismissedBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       spawnedBookDates: Array.isArray(bc.spawnedBookDates) ? [...new Set(bc.spawnedBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : []
@@ -832,6 +834,7 @@ const Store = {
     const winBc = tbcb > tbca ? bcb : bca;
     out.booksConfig = {
       ...winBc,
+      histBooksImportedV1: Boolean(bca.histBooksImportedV1 || bcb.histBooksImportedV1),
       doneBookDates: [...new Set([...(bca.doneBookDates || []), ...(bcb.doneBookDates || [])])],
       dismissedBookDates: [...new Set([...(bca.dismissedBookDates || []), ...(bcb.dismissedBookDates || [])])],
       spawnedBookDates: [...new Set([...(bca.spawnedBookDates || []), ...(bcb.spawnedBookDates || [])])]

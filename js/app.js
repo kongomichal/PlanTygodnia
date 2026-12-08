@@ -25,7 +25,14 @@ const App = {
       window.Sync.init();
     }
 
-    Store.subscribe(() => this.renderAll());
+    Store.subscribe(() => {
+      let authAct = false;
+      try { authAct = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
+      if (!(authAct && window.Sync && !window.Sync.initialSyncComplete)) {
+        this.ensureImportedBooks();
+      }
+      this.renderAll();
+    });
     document.addEventListener('selectionchange', () => {
       if (document.activeElement && document.activeElement.id === 'quickPadEditor') {
         this.updateQuickPadToolbarState();
@@ -41,6 +48,11 @@ const App = {
       this.openWelcome(false);
     }
 
+    let authActiveInit = false;
+    try { authActiveInit = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
+    if (!(authActiveInit && window.Sync && !window.Sync.initialSyncComplete)) {
+      this.ensureImportedBooks();
+    }
     this.renderAll();
   },
 
@@ -4179,6 +4191,99 @@ const App = {
     this.renderAll();
   },
 
+  HISTORICAL_BOOKS_SEED: [
+    { id: 'bk_hist_01', title: 'Cholernie skuteczna rekrutacja', pages: 52, year: 2023 },
+    { id: 'bk_hist_02', title: 'Czas na wszystko', pages: 55, year: 2022 },
+    { id: 'bk_hist_03', title: 'Firma bez błędów', pages: 98, year: 2023 },
+    { id: 'bk_hist_04', title: 'Niech się dzieje', pages: 53, year: 2022 },
+    { id: 'bk_hist_05', title: 'Jak zdobyć przyjaciół i zjednać sobie ludzi', pages: 312, year: 2023 },
+    { id: 'bk_hist_06', title: 'Moc Przyciągania Bogactwa', pages: 110, year: 2025 },
+    { id: 'bk_hist_07', title: 'Pewność Siebie', pages: 202, year: 2025 },
+    { id: 'bk_hist_08', title: 'Mądrość Biblijna', pages: 236, year: 2023 },
+    { id: 'bk_hist_09', title: 'Jak przestać się martwić i zacząć żyć', pages: 387, year: 2023 },
+    { id: 'bk_hist_10', title: 'Potęga Podświadomości', pages: 270, year: 2022 },
+    { id: 'bk_hist_11', title: 'Alchemik', pages: 210, year: 2025 },
+    { id: 'bk_hist_12', title: 'Kto Zabrał Mój Ser?', pages: 89, year: 2024 },
+    { id: 'bk_hist_13', title: '7 Nawyków Skutecznego Działania', pages: 360, year: 2023 },
+    { id: 'bk_hist_14', title: 'Znachor', pages: 335, year: 2024 },
+    { id: 'bk_hist_15', title: 'Nawyki Bogatych i Biednych', pages: 307, year: 2025 },
+    { id: 'bk_hist_16', title: 'Neurochacking', pages: 393, year: 2025 },
+    { id: 'bk_hist_17', title: 'Mężczyzna Doskonały', pages: 140, year: 2022 },
+    { id: 'bk_hist_18', title: 'Myśl i bogać się', pages: 519, year: 2022 },
+    { id: 'bk_hist_19', title: 'Indywidualny Program MBA', pages: 538, year: 2023 },
+    { id: 'bk_hist_20', title: 'Brak Tchu', pages: 300, year: 2024 },
+    { id: 'bk_hist_21', title: 'Folwark Zwierzęcy', pages: 135, year: 2024 },
+    { id: 'bk_hist_22', title: '1984', pages: 335, year: 2023 },
+    { id: 'bk_hist_23', title: 'Jak utrzymać uzdrowienie', pages: 283, year: 2026 },
+    { id: 'bk_hist_24', title: 'Ewa czuje inaczej', pages: 78, year: 2022 },
+    { id: 'bk_hist_25', title: '7 Nawyków Szczęśliwego Małżeństwa', pages: 153, year: 2025 },
+    { id: 'bk_hist_26', title: 'Historia bez cenzury 1', pages: 276, year: 2023 },
+    { id: 'bk_hist_27', title: 'Historia bez cenzury 2', pages: 281, year: 2023 },
+    { id: 'bk_hist_28', title: 'Historia bez cenzury 3', pages: 301, year: 2024 },
+    { id: 'bk_hist_29', title: 'Historia bez cenzury 4', pages: 358, year: 2025 },
+    { id: 'bk_hist_30', title: 'Historia bez cenzury 5', pages: 418, year: 2025 },
+    { id: 'bk_hist_31', title: 'Historia bez cenzury 6', pages: 451, year: 2023 },
+    { id: 'bk_hist_32', title: 'Historia bez cenzury 7', pages: 436, year: 2025 },
+    { id: 'bk_hist_33', title: 'Stoicyzm na każdy dzień roku', pages: 380, year: 2026 },
+    { id: 'bk_hist_34', title: 'Potęga Podświadomości 2.0', pages: 396, year: 2023 }
+  ],
+
+  ensureImportedBooks() {
+    if (!Store.state || this._importingBooksGuard) return false;
+    if (Store.state._isSeedOnly && typeof window !== 'undefined' && window.Sync && !window.Sync.user) return false;
+    if (!Store.state.booksConfig) Store.state.booksConfig = { enabled: true, activeDays: [0, 1, 2, 3, 4, 5, 6], q: 2, roleId: 'r2' };
+    if (Store.state.booksConfig.histBooksImportedV1) return false;
+
+    this._importingBooksGuard = true;
+    try {
+      if (!Array.isArray(Store.state.books)) Store.state.books = [];
+      const deletedMap = Store.state.deleted || {};
+      const baseTs = Date.now();
+      let changed = false;
+
+      this.HISTORICAL_BOOKS_SEED.forEach((item, idx) => {
+        if (deletedMap['books:' + item.id]) return;
+        const byId = Store.state.books.find(b => b && b.id === item.id);
+        if (byId) return;
+
+        const normTarget = this.normSearch(item.title);
+        const byTitle = Store.state.books.find(b => b && this.normSearch(b.title) === normTarget);
+        if (byTitle) {
+          if (byTitle.isPastBook && (!byTitle.totalPages || byTitle.totalPages <= 0)) {
+            byTitle.totalPages = item.pages;
+            byTitle.currentPage = item.pages;
+            byTitle.readYear = item.year;
+            byTitle.updatedAt = baseTs + idx;
+            changed = true;
+          }
+          return;
+        }
+
+        Store.state.books.push({
+          id: item.id,
+          title: item.title,
+          isPastBook: true,
+          readYear: item.year,
+          totalPages: item.pages,
+          currentPage: item.pages,
+          startedAt: '',
+          finishedAt: '',
+          status: 'finished',
+          createdAt: baseTs + idx,
+          updatedAt: baseTs + idx
+        });
+        changed = true;
+      });
+
+      Store.state.booksConfig.histBooksImportedV1 = true;
+      this.touchBooksConfigStamp();
+      Store.persist(true, true, false);
+      return changed;
+    } finally {
+      this._importingBooksGuard = false;
+    }
+  },
+
   openPastBookModal(bookId = null) {
     const root = document.getElementById('modalRoot');
     if (!root) return;
@@ -4187,19 +4292,25 @@ const App = {
 
     root.innerHTML = `
       <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
-        <div class="modal" style="max-width:440px;">
+        <div class="modal" style="max-width:460px;">
           <div class="modal-header">
-            <h3 style="font-size:1.05rem; font-weight:800;">${existing ? '✏️ Edytuj przeczytaną książkę' : '📚 Dodaj książkę z dawnych lat'}</h3>
+            <h3 style="font-size:1.05rem; font-weight:800;">${existing ? '✏️ Edytuj ręcznie dodaną książkę' : '✍️ Ręczne dodawanie książki'}</h3>
             <button type="button" class="btn" onclick="App.closeModal()">✕</button>
           </div>
-          <form onsubmit="event.preventDefault(); App.savePastBook(${existing ? `'${existing.id}'` : 'null'}, this.title.value, this.readYear.value);" style="display:flex; flex-direction:column; gap:12px;">
+          <form onsubmit="event.preventDefault(); App.savePastBook(${existing ? `'${existing.id}'` : 'null'}, this.title.value, this.readYear.value, this.totalPages.value);" style="display:flex; flex-direction:column; gap:12px;">
             <div>
               <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📖 Tytuł książki:</label>
               <input type="text" name="title" class="input-clean" style="font-weight:700;" value="${this.esc(existing ? existing.title : '')}" placeholder="np. Atomowe Nawyki, Bogaty ojciec..." required autofocus>
             </div>
-            <div>
-              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📅 Rok przeczytania:</label>
-              <input type="number" name="readYear" min="1950" max="2100" class="input-clean" style="font-weight:800;" value="${existing ? existing.readYear : (curYear - 1)}" required>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div>
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📄 Liczba stron:</label>
+                <input type="number" name="totalPages" min="0" max="20000" class="input-clean" style="font-weight:800;" value="${existing && existing.totalPages > 0 ? existing.totalPages : ''}" placeholder="np. 312">
+              </div>
+              <div>
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📅 Rok przeczytania:</label>
+                <input type="number" name="readYear" min="1950" max="2100" class="input-clean" style="font-weight:800;" value="${existing ? existing.readYear : curYear}" required>
+              </div>
             </div>
             <div style="display:flex; justify-content:flex-end; gap:8px;">
               <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
@@ -4211,12 +4322,13 @@ const App = {
     `;
   },
 
-  addOrUpdatePastBook(bookId, titleVal, yearVal) {
+  addOrUpdatePastBook(bookId, titleVal, yearVal, pagesVal = 0) {
     if (!Array.isArray(Store.state.books)) Store.state.books = [];
     const title = String(titleVal || '').trim();
     if (!title) return null;
     const yr = parseInt(yearVal, 10);
     const readYear = (!isNaN(yr) && yr >= 1950 && yr <= 2100) ? yr : (new Date().getFullYear() || 2026);
+    const pages = Math.max(0, parseInt(pagesVal, 10) || 0);
     const now = Date.now();
 
     let target = bookId ? Store.state.books.find(b => b && b.id === bookId) : null;
@@ -4225,8 +4337,8 @@ const App = {
       target.isPastBook = true;
       target.readYear = readYear;
       target.status = 'finished';
-      target.totalPages = 0;
-      target.currentPage = 0;
+      target.totalPages = pages;
+      target.currentPage = pages;
       target.startedAt = '';
       target.finishedAt = '';
       target.updatedAt = now;
@@ -4236,8 +4348,8 @@ const App = {
         title,
         isPastBook: true,
         readYear,
-        totalPages: 0,
-        currentPage: 0,
+        totalPages: pages,
+        currentPage: pages,
         startedAt: '',
         finishedAt: '',
         status: 'finished',
@@ -4249,8 +4361,8 @@ const App = {
     return target;
   },
 
-  savePastBook(bookId, titleVal, yearVal) {
-    const saved = this.addOrUpdatePastBook(bookId, titleVal, yearVal);
+  savePastBook(bookId, titleVal, yearVal, pagesVal = 0) {
+    const saved = this.addOrUpdatePastBook(bookId, titleVal, yearVal, pagesVal);
     if (!saved) return;
     this.save();
     this.closeModal();
@@ -4261,9 +4373,11 @@ const App = {
     if (!form) return;
     const title = form.title ? form.title.value.trim() : '';
     const year = form.readYear ? form.readYear.value : '';
+    const pages = form.totalPages ? form.totalPages.value : 0;
     if (!title) return;
-    this.addOrUpdatePastBook(null, title, year);
+    this.addOrUpdatePastBook(null, title, year, pages);
     form.title.value = '';
+    if (form.totalPages) form.totalPages.value = '';
     this.save();
     this.renderBooks();
   },
@@ -4337,6 +4451,14 @@ const App = {
     const filteredBooks = this.booksYearFilter === 'all'
       ? books
       : books.filter(bk => String(this.getBookYear(bk)) === String(this.booksYearFilter));
+
+    const getReadPagesForBook = (bk) => {
+      if (!bk || typeof bk !== 'object') return 0;
+      if (bk.isPastBook) return Math.max(0, parseInt(bk.totalPages, 10) || parseInt(bk.currentPage, 10) || 0);
+      return Math.max(0, Math.min(parseInt(bk.totalPages, 10) || 0, parseInt(bk.currentPage, 10) || 0));
+    };
+    const totalReadPagesAll = books.reduce((sum, bk) => sum + getReadPagesForBook(bk), 0);
+    const totalReadPagesFiltered = filteredBooks.reduce((sum, bk) => sum + getReadPagesForBook(bk), 0);
 
     const sortedBooks = [...filteredBooks].sort((a, b) => {
       const aFin = (a.isPastBook || a.status === 'finished') ? 1 : 0;
@@ -4429,22 +4551,23 @@ const App = {
         </div>
       </div>
 
-      <!-- 2. HISTORIA PRZECZYTANYCH I CZYTANYCH KSIĄŻEK (JEDNA PO DRUGIEJ + ŁĄCZNA LICZBA DNI + KSIĄŻKI Z DAWNYCH LAT) -->
+      <!-- 2. HISTORIA PRZECZYTANYCH I CZYTANYCH KSIĄŻEK (JEDNA PO DRUGIEJ + ŁĄCZNA LICZBA DNI + RĘCZNE DODAWANIE KSIĄŻKI) -->
       <div class="section-box">
         <div class="section-head">
           <div>
             <h2>📖 Historia książek (${books.length})</h2>
             <p style="font-size:0.8rem; color:var(--text-muted);">
-              Przeczytane w całości: <strong>${finishedCount}</strong> · Lista wszystkich książek wraz z okresem czytania, liczbą dni lub rokiem przeczytania.
+              Przeczytane w całości: <strong>${finishedCount}</strong> · Łącznie przeczytane strony: <strong>${totalReadPagesAll.toLocaleString('pl-PL')} str.</strong>${this.booksYearFilter !== 'all' ? ` · w roku ${this.esc(this.booksYearFilter)}: <strong>${totalReadPagesFiltered.toLocaleString('pl-PL')} str.</strong>` : ''}
             </p>
           </div>
         </div>
 
-        <!-- Szybkie dodawanie dawniej przeczytanych książek (tylko tytuł + rok) -->
+        <!-- Ręczne dodawanie przeczytanych książek (tytuł + liczba stron + rok) -->
         <form onsubmit="event.preventDefault(); App.quickAddPastBook(this);" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 12px; margin-bottom:14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md);">
-          <span style="font-size:0.74rem; font-weight:800; color:var(--text-muted); white-space:nowrap;">🏛️ Z dawnych lat:</span>
-          <input type="text" name="title" class="input-clean" style="flex:1; min-width:190px; font-weight:600;" placeholder="+ Tytuł wcześniej przeczytanej książki..." required>
-          <input type="number" name="readYear" min="1950" max="2100" class="input-clean" style="width:92px; font-weight:800; text-align:center;" value="${(new Date().getFullYear() || 2026) - 1}" title="Rok przeczytania" required>
+          <span style="font-size:0.74rem; font-weight:800; color:var(--text-muted); white-space:nowrap;">✍️ Ręczne dodawanie książki:</span>
+          <input type="text" name="title" class="input-clean" style="flex:1; min-width:190px; font-weight:600;" placeholder="+ Tytuł przeczytanej książki..." required>
+          <input type="number" name="totalPages" min="1" max="20000" class="input-clean" style="width:110px; font-weight:800; text-align:center;" placeholder="Liczba str." title="Liczba przeczytanych stron">
+          <input type="number" name="readYear" min="1950" max="2100" class="input-clean" style="width:92px; font-weight:800; text-align:center;" value="${new Date().getFullYear() || 2026}" title="Rok przeczytania" required>
           <button type="submit" class="btn btn-primary" style="padding:7px 14px; font-size:0.78rem; white-space:nowrap;">+ Dodaj</button>
         </form>
 
@@ -4465,15 +4588,18 @@ const App = {
           <div class="books-history-list">
             ${sortedBooks.map(bk => {
               if (bk.isPastBook) {
+                const pages = Math.max(0, parseInt(bk.totalPages, 10) || parseInt(bk.currentPage, 10) || 0);
                 return `
                   <div class="book-history-row is-finished">
                     <div style="display:flex; flex-direction:column; gap:3px; min-width:0; flex:1;">
                       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <strong style="font-size:0.9rem;">✅ ${this.esc(bk.title)}</strong>
                         <span class="book-days-pill">📅 ${this.esc(bk.readYear)}</span>
+                        ${pages > 0 ? `<span class="book-days-pill" style="background:var(--accent-light); color:var(--accent);">📄 ${pages} str.</span>` : ''}
                       </div>
-                      <div style="font-size:0.74rem; color:var(--text-muted);">
-                        Przeczytana wcześniej (rok ${this.esc(bk.readYear)})
+                      <div style="font-size:0.74rem; color:var(--text-muted); display:flex; gap:12px; flex-wrap:wrap;">
+                        <span>📅 Rok przeczytania: <strong>${this.esc(bk.readYear)}</strong></span>
+                        ${pages > 0 ? `<span>📄 Przeczytano: <strong>${pages} str.</strong> (100%)</span>` : `<span>Dodana ręcznie</span>`}
                       </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">

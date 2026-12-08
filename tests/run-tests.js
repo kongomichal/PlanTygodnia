@@ -943,6 +943,46 @@ test('Stały plan posiłków (dow_0..dow_6): migruje stare daty i powtarza się 
   assert.ok(!html.includes('changeMealsWeek'), 'Stały kalendarz posiłków nie powinien mieć przeskakiwania tygodni');
 });
 
+// 23. Ręczne dodawanie książki z liczbą stron + import 34 przeczytanych książek z lat 2022–2026
+test('Książki: import 34 książek z liczbą stron (9247 str.), ręczne dodawanie ze stronami i zachowanie po Store.normalizeState / merge', () => {
+  const ctx = createSandbox();
+  const st = ctx.Seed.build();
+  delete st._isSeedOnly;
+  st.books = [];
+  ctx.Store.state = st;
+  ctx.Store.rebaseline();
+
+  // Import 34 książek użytkownika
+  const imported = ctx.App.ensureImportedBooks();
+  assert.strictEqual(imported, true);
+  assert.strictEqual(ctx.Store.state.books.length, 34, 'Powinno zaimportować wszystkie 34 książki');
+  const totalImportedPages = ctx.Store.state.books.reduce((s, b) => s + (b.totalPages || 0), 0);
+  assert.strictEqual(totalImportedPages, 9247, 'Suma stron 34 zaimportowanych książek powinna wynosić 9247');
+
+  // Ręczne dodanie nowej książki z liczbą stron i rokiem
+  const manual = ctx.App.addOrUpdatePastBook(null, 'Testowa Książka Ręczna', 2024, 245);
+  assert.strictEqual(manual.totalPages, 245);
+  assert.strictEqual(manual.currentPage, 245);
+  assert.strictEqual(manual.readYear, 2024);
+
+  // Store.normalizeState i Store.merge zachowują liczbę stron ręcznie dodanych książek
+  const norm = ctx.Store.normalizeState(JSON.parse(JSON.stringify(ctx.Store.state)));
+  assert.strictEqual(norm.books.find(b => b.id === manual.id).totalPages, 245);
+  assert.strictEqual(norm.books.find(b => b.id === 'bk_hist_19').totalPages, 538); // Indywidualny Program MBA
+
+  // Renderowanie UI: "Ręczne dodawanie książki:" zamiast "Z dawnych lat:", widoczna liczba stron każdej książki
+  ctx.App.renderBooks();
+  const booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
+  assert.ok(booksHtml.includes('Ręczne dodawanie książki:'), 'Powinna być etykieta Ręczne dodawanie książki:');
+  assert.ok(!booksHtml.includes('Z dawnych lat:'), 'Stara etykieta Z dawnych lat: powinna zniknąć');
+  assert.ok(booksHtml.includes('538 str.') && booksHtml.includes('245 str.'), 'Każda książka powinna wyświetlać liczbę przeczytanych stron');
+
+  // Usunięcie zaimportowanej książki nie powoduje jej ponownego dodania
+  ctx.App.deleteBook('bk_hist_01');
+  ctx.App.ensureImportedBooks();
+  assert.strictEqual(ctx.Store.state.books.some(b => b.id === 'bk_hist_01'), false, 'Usunięta książka nie może wrócić');
+});
+
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
 if (failed > 0) {
   process.exit(1);
