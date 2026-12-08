@@ -4684,8 +4684,17 @@ const App = {
     this.renderRollingWorkWeek();
   },
 
+  mealDayKey(dateOrDowKey) {
+    if (typeof dateOrDowKey === 'number' && dateOrDowKey >= 0 && dateOrDowKey <= 6) return 'dow_' + dateOrDowKey;
+    const s = String(dateOrDowKey || '').trim();
+    if (/^dow_[0-6]$/.test(s)) return s;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return 'dow_' + D.dow(s);
+    return 'dow_0';
+  },
+
   getMealsForDay(dateStr) {
-    const dayObj = (Store.state.mealPlan && Store.state.mealPlan[dateStr]) || null;
+    const dk = this.mealDayKey(dateStr);
+    const dayObj = (Store.state.mealPlan && (Store.state.mealPlan[dk] || Store.state.mealPlan[dateStr])) || null;
     if (!dayObj || typeof dayObj !== 'object') return [];
     return this.MEAL_SLOTS
       .map(slot => {
@@ -5013,7 +5022,8 @@ const App = {
 
     win.days.forEach(dStr => {
       const dowLabel = D.DOW[D.dow(dStr)];
-      const dayObj = (Store.state.mealPlan && Store.state.mealPlan[dStr]) || null;
+      const dk = this.mealDayKey(dStr);
+      const dayObj = (Store.state.mealPlan && (Store.state.mealPlan[dk] || Store.state.mealPlan[dStr])) || null;
       if (!dayObj) return;
       this.MEAL_SLOTS.forEach(slot => {
         const entry = dayObj[slot.key];
@@ -5449,14 +5459,16 @@ const App = {
     return clean.join('\n');
   },
 
-  openMealSlotModal(dateStr, slotKey) {
+  openMealSlotModal(dayOrDateKey, slotKey) {
     const root = document.getElementById('modalRoot');
     if (!root) return;
+    const dk = this.mealDayKey(dayOrDateKey);
+    const dowIdx = parseInt(dk.slice(4), 10) || 0;
     const slotMeta = this.MEAL_SLOTS.find(s => s.key === slotKey) || this.MEAL_SLOTS[0];
-    const current = Store.state.mealPlan?.[dateStr]?.[slotKey] || { title: '', ingredients: '', dishId: '' };
+    const current = Store.state.mealPlan?.[dk]?.[slotKey] || { title: '', ingredients: '', dishId: '' };
     const currentIng = this.resolveMealIngredients(current);
     const dishes = Store.state.dishes || [];
-    const dowName = D.DOW_LONG[D.dow(dateStr)];
+    const dowName = D.DOW_LONG[dowIdx];
 
     this.modalIngredients = this.parseIngredientList(currentIng);
 
@@ -5465,9 +5477,9 @@ const App = {
         <div class="modal" style="max-width:560px;">
           <div class="modal-header">
             <div>
-              <h3 style="font-size:1.08rem; font-weight:800;">${slotMeta.icon} ${slotMeta.label} — ${dowName} (${dateStr})</h3>
+              <h3 style="font-size:1.08rem; font-weight:800;">${slotMeta.icon} ${slotMeta.label} — ${dowName}</h3>
               <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
-                Wybierz gotowe danie z bazy lub wpisz nazwę i dodaj poszczególne produkty do listy zakupów.
+                Stały plan powtarzany co tydzień w każdy ${dowName.toLowerCase()} — wybierz danie z bazy lub wpisz nowe.
               </p>
             </div>
             <button type="button" class="btn" onclick="App.closeModal()">✕</button>
@@ -5486,7 +5498,7 @@ const App = {
             </div>
           ` : ''}
 
-          <form id="mealSlotModalForm" onsubmit="event.preventDefault(); App.saveMealSlot('${dateStr}', '${slotKey}', this);" style="display:flex; flex-direction:column; gap:12px;">
+          <form id="mealSlotModalForm" onsubmit="event.preventDefault(); App.saveMealSlot('${dk}', '${slotKey}', this);" style="display:flex; flex-direction:column; gap:12px;">
             <input type="hidden" name="dishId" value="${this.esc(current.dishId || '')}">
             <div>
               <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🍽️ Co jesz (nazwa dania / posiłku):</label>
@@ -5502,7 +5514,7 @@ const App = {
 
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding-top:4px;">
               ${current.title ? `
-                <button type="button" class="btn" style="color:var(--crimson); font-size:0.76rem;" onclick="App.clearMealSlot('${dateStr}', '${slotKey}')">🗑️ Wyczyść ten posiłek</button>
+                <button type="button" class="btn" style="color:var(--crimson); font-size:0.76rem;" onclick="App.clearMealSlot('${dk}', '${slotKey}')">🗑️ Wyczyść ten posiłek</button>
               ` : `<span></span>`}
               <div style="display:flex; gap:8px; margin-left:auto;">
                 <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
@@ -5524,20 +5536,21 @@ const App = {
     this.setModalIngredients(dish.ingredients || '');
   },
 
-  setMealSlotData(dateStr, slotKey, title, ingredients, saveToLibrary = true, dishIdHint = '') {
+  setMealSlotData(dayOrDateKey, slotKey, title, ingredients, saveToLibrary = true, dishIdHint = '') {
+    const dk = this.mealDayKey(dayOrDateKey);
     const cleanTitle = String(title || '').trim();
     const cleanIng = this.parseIngredientList(ingredients).join('\n');
     if (!Store.state.mealPlan) Store.state.mealPlan = {};
 
     if (!cleanTitle) {
-      if (Store.state.mealPlan[dateStr]) {
-        delete Store.state.mealPlan[dateStr][slotKey];
-        if (Object.keys(Store.state.mealPlan[dateStr]).length === 0) {
-          delete Store.state.mealPlan[dateStr];
+      if (Store.state.mealPlan[dk]) {
+        delete Store.state.mealPlan[dk][slotKey];
+        if (Object.keys(Store.state.mealPlan[dk]).length === 0) {
+          delete Store.state.mealPlan[dk];
         }
       }
       if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
-      Store.state.fieldStamps[`meal:${dateStr}:${slotKey}`] = Date.now();
+      Store.state.fieldStamps[`meal:${dk}:${slotKey}`] = Date.now();
       return;
     }
 
@@ -5566,14 +5579,14 @@ const App = {
       }
     }
 
-    if (!Store.state.mealPlan[dateStr]) Store.state.mealPlan[dateStr] = {};
-    Store.state.mealPlan[dateStr][slotKey] = {
+    if (!Store.state.mealPlan[dk]) Store.state.mealPlan[dk] = {};
+    Store.state.mealPlan[dk][slotKey] = {
       title: cleanTitle,
       ingredients: cleanIng,
       dishId: linkedDishId
     };
     if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
-    Store.state.fieldStamps[`meal:${dateStr}:${slotKey}`] = Date.now();
+    Store.state.fieldStamps[`meal:${dk}:${slotKey}`] = Date.now();
   },
 
   saveMealSlot(dateStr, slotKey, form) {
@@ -5816,36 +5829,32 @@ const App = {
         ` : `<div style="font-size:0.8rem; color:var(--text-dim);">Zaznacz powyżej co najmniej 1 dzień tygodnia (np. Śr i Sb), aby generować automatyczne listy zakupów.</div>`}
       </div>
 
-      <!-- 2. MINI-KALENDARZYK TYGODNIOWY POSIŁKÓW -->
+      <!-- 2. STAŁY PLAN POSIŁKÓW NA TYDZIEŃ (POWTARZANY CO TYDZIEŃ 1:1) -->
       <div class="section-box" style="margin-bottom:20px;">
         <div class="section-head">
           <div>
-            <h2>🥕 Mini-kalendarz posiłków na tydzień</h2>
+            <h2>🥕 Stały plan posiłków na tydzień</h2>
             <p style="font-size:0.8rem; color:var(--text-muted);">
-              Kliknij w dowolną porę posiłku (Śniadanie, Obiad, Kolacja, Przekąska), aby wpisać danie i jego składniki do zakupów.
+              Stały harmonogram powtarzany co tydzień 1:1 — kliknij dowolną porę posiłku (Śniadanie, Obiad, Kolacja, Przekąska), aby ustawić danie i jego składniki do zakupów.
             </p>
           </div>
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn" onclick="App.changeMealsWeek(-1)">◀ Poprzedni</button>
-            <button type="button" class="btn ${this.mealsWeekOffset === 0 ? 'btn-primary' : ''}" onclick="App.changeMealsWeek(0)">
-              ${this.esc(D.short(viewMonday))} – ${this.esc(D.short(viewSunday))}
-            </button>
-            <button type="button" class="btn" onclick="App.changeMealsWeek(1)">Następny ▶</button>
-          </div>
+          <span style="font-size:0.74rem; font-weight:800; color:var(--accent); background:var(--accent-light); border:1px solid var(--border); padding:5px 12px; border-radius:999px; white-space:nowrap;">
+            🔁 Powtarzany co tydzień 1:1
+          </span>
         </div>
 
         <div class="meals-week-grid">
           ${Array.from({ length: 7 }, (_, i) => {
-            const dStr = D.addDays(viewMonday, i);
-            const isToday = dStr === today;
+            const dk = `dow_${i}`;
+            const isToday = i === D.dow(today);
             const isShop = shopDays.includes(i);
-            const dayData = Store.state.mealPlan?.[dStr] || {};
+            const dayData = Store.state.mealPlan?.[dk] || {};
             return `
               <div class="meal-day-card ${isToday ? 'is-today' : ''} ${isShop ? 'is-shop-day' : ''}">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; padding-bottom:5px; border-bottom:1px solid var(--border);">
                   <div>
                     <div style="font-size:0.82rem; font-weight:800;">${dowFull[i]}</div>
-                    <div style="font-size:0.69rem; color:var(--text-muted); font-weight:600;">${this.esc(D.short(dStr))}</div>
+                    <div style="font-size:0.67rem; color:var(--text-muted); font-weight:600;">co tydzień</div>
                   </div>
                   <div style="display:flex; gap:4px; align-items:center;">
                     ${isShop ? `<span style="font-size:0.64rem; font-weight:800; background:var(--amber-light); color:var(--amber); padding:2px 6px; border-radius:999px;" title="Dzień zakupów spożywczych">🛒 Zakupy</span>` : ''}
@@ -5858,7 +5867,7 @@ const App = {
                   const filled = Boolean(entry && String(entry.title || '').trim());
                   const ingItems = filled ? this.parseIngredientList(this.resolveMealIngredients(entry)) : [];
                   return `
-                    <div class="meal-slot-card ${filled ? 'filled' : ''}" onclick="App.openMealSlotModal('${dStr}', '${slot.key}')">
+                    <div class="meal-slot-card ${filled ? 'filled' : ''}" onclick="App.openMealSlotModal('${dk}', '${slot.key}')">
                       <div class="meal-slot-label">
                         <span>${slot.icon} ${slot.label}</span>
                         <span style="font-size:0.72rem; color:var(--accent);">${filled ? '✏️' : '+'}</span>

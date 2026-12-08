@@ -530,7 +530,8 @@ test('Przypomnienie zakupowe wskakuje automatycznie na Matrycę bez duplikatów 
   const otherDevice = ctx.Seed.build();
   delete otherDevice._isSeedOnly;
   const merged = ctx.Store.merge(ctx.Store.state, otherDevice);
-  assert.ok(merged.mealPlan[today] && merged.mealPlan[today].breakfast.title === 'Tosty');
+  const todayKey = `dow_${todayDow}`;
+  assert.ok(merged.mealPlan[todayKey] && merged.mealPlan[todayKey].breakfast.title === 'Tosty');
   assert.strictEqual(merged.dishes.length, 1);
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
@@ -908,6 +909,38 @@ test('Przypomnienie w Ćwiartce II: pokazuje posiłki na dziś, pozwala odhacza�
   const merged = ctx.Store.merge(phoneState, ctx.Store.state);
   assert.strictEqual(merged.tasks.filter(t => t.isDailyMealsTask).length, 0, 'Odhaczone posiłki na dziś nie mogą wrócić po Store.merge');
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
+});
+
+// 22. Stały plan posiłków powtarzany co tydzień 1:1 + automatyczna migracja ze starych dat
+test('Stały plan posiłków (dow_0..dow_6): migruje stare daty i powtarza się co tydzień 1:1 bez przeskakiwania', () => {
+  const ctx = createSandbox();
+  const raw = ctx.Seed.build();
+  delete raw._isSeedOnly;
+  // Stare dane z poprzedniego tygodnia (wtorek 2026-12-01 i środa 2026-12-02)
+  raw.mealPlan = {
+    '2026-12-01': { breakfast: { title: 'Kaszka', ingredients: 'mleko', dishId: '' } },
+    '2026-12-02': { lunch: { title: 'Kurczak z ryżem', ingredients: '300g kurczak\nryż', dishId: '' } }
+  };
+  const norm = ctx.Store.normalizeState(raw);
+  ctx.Store.state = norm;
+  ctx.Store.rebaseline();
+
+  // Migracja trafiła do stałych dni tygodnia (dow_1 = Wtorek, dow_2 = Środa)
+  assert.strictEqual(norm.mealPlan.dow_1.breakfast.title, 'Kaszka');
+  assert.strictEqual(norm.mealPlan.dow_2.lunch.title, 'Kurczak z ryżem');
+  assert.strictEqual(norm.mealPlan['2026-12-01'], undefined);
+
+  // Powtarza się 1:1 w kolejnym tygodniu (2026-12-08 wtorek, 2026-12-15 wtorek) i na liście zakupów
+  assert.strictEqual(ctx.App.getMealsForDay('2026-12-08')[0].title, 'Kaszka');
+  assert.strictEqual(ctx.App.getMealsForDay('2026-12-15')[0].title, 'Kaszka');
+  const nextWedShop = ctx.App.getShoppingListForDate('2026-12-09');
+  assert.ok(nextWedShop.items.some(i => i.name.toLowerCase().includes('kurczak')), 'Zakupy w kolejną środę muszą widzieć stały plan posiłków');
+
+  // Widok renderMeals pokazuje stały plan bez przycisków przełączania tygodni
+  ctx.App.renderMeals();
+  const html = ctx._elements.get('mealsModuleRoot').innerHTML;
+  assert.ok(html.includes('Stały plan posiłków na tydzień'));
+  assert.ok(!html.includes('changeMealsWeek'), 'Stały kalendarz posiłków nie powinien mieć przeskakiwania tygodni');
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

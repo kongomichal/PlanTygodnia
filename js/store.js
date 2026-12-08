@@ -240,23 +240,35 @@ const Store = {
     const rawMealPlan = (s.mealPlan && typeof s.mealPlan === 'object') ? s.mealPlan : {};
     const cleanMealPlan = {};
     const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
-    Object.keys(rawMealPlan).sort().forEach(dk => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return;
-      const dayObj = rawMealPlan[dk];
-      if (!dayObj || typeof dayObj !== 'object') return;
-      const cleanDay = {};
+    const dateToDowKey = (dk) => {
+      const parts = dk.split('-').map(Number);
+      const jsDay = new Date(parts[0], parts[1] - 1, parts[2]).getDay(); // 0=Nd..6=Sb
+      return 'dow_' + ((jsDay + 6) % 7); // 0=Pn..6=Nd
+    };
+    const copyMealDaySlots = (srcDay, targetKey) => {
+      if (!srcDay || typeof srcDay !== 'object') return;
       MEAL_SLOTS.forEach(slot => {
-        const entry = dayObj[slot];
+        const entry = srcDay[slot];
         if (entry && typeof entry === 'object' && String(entry.title || '').trim()) {
-          cleanDay[slot] = {
+          if (!cleanMealPlan[targetKey]) cleanMealPlan[targetKey] = {};
+          cleanMealPlan[targetKey][slot] = {
             title: String(entry.title).trim(),
             ingredients: String(entry.ingredients || '').trim(),
             dishId: String(entry.dishId || '')
           };
         }
       });
-      if (Object.keys(cleanDay).length > 0) {
-        cleanMealPlan[dk] = cleanDay;
+    };
+    // 1. Migracja ze starego formatu dat (YYYY-MM-DD) do stałego planu dni tygodnia (dow_0..dow_6)
+    Object.keys(rawMealPlan).sort().forEach(dk => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dk)) {
+        copyMealDaySlots(rawMealPlan[dk], dateToDowKey(dk));
+      }
+    });
+    // 2. Kanoniczne klucze stałego planu tygodniowego (dow_0 = Poniedziałek .. dow_6 = Niedziela)
+    Object.keys(rawMealPlan).sort().forEach(dk => {
+      if (/^dow_[0-6]$/.test(dk)) {
+        copyMealDaySlots(rawMealPlan[dk], dk);
       }
     });
     s.mealPlan = cleanMealPlan;
