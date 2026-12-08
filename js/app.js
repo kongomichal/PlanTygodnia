@@ -1485,14 +1485,13 @@ const App = {
       });
       if (Store.state.tasks.length !== beforeMealsLen) changed = true;
 
-      const todaysMeals = this.getMealsForDay(today);
       const dailyMealTaskId = `t_meals_${today}`;
       const hasTodayMealsTask = (Store.state.tasks || []).some(t => t && t.isDailyMealsTask && (t.mealDate === today || t.id === dailyMealTaskId));
 
-      if ((!isTodayMealDay || todaysMeals.length === 0) && hasTodayMealsTask) {
+      if (!isTodayMealDay && hasTodayMealsTask) {
         Store.state.tasks = (Store.state.tasks || []).filter(t => !(t && t.isDailyMealsTask && (t.mealDate === today || t.id === dailyMealTaskId) && !t.restoredFromArchive));
         changed = true;
-      } else if (isTodayMealDay && todaysMeals.length > 0 && !hasTodayMealsTask) {
+      } else if (isTodayMealDay && !hasTodayMealsTask) {
         const doneToday = mc.doneMealDates.includes(today);
         const dismissedToday = mc.dismissedMealDates.includes(today) || Boolean(Store.state.deleted && Store.state.deleted['tasks:' + dailyMealTaskId]);
         if (!doneToday && !dismissedToday) {

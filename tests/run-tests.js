@@ -567,7 +567,8 @@ test('Synchronizacja komputer -> telefon: odklikane zadania, cele, kalendarz, za
     { id: `t_cal_c_cal1_${today}`, remId: 'c_cal1', title: 'Faktura ZUS', roleId: 'r4', q: 1, scheduledDate: today, fromCalendarDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 },
     { id: 't_goal_1', remId: 'c_goal_1', isGoalSubtask: true, title: 'Podzadanie celu', roleId: 'r3', q: 2, scheduledDate: today, fromCalendarDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 },
     { id: `t_saw_s_daily_${today}`, sawId: 's_daily', sawDate: today, title: 'Biblia', roleId: 'r2', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 },
-    { id: `t_shop_${today}`, isShoppingTask: true, shopDate: today, title: '🛒 Zakupy spożywcze', roleId: 'r1', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 }
+    { id: `t_shop_${today}`, isShoppingTask: true, shopDate: today, title: '🛒 Zakupy spożywcze', roleId: 'r1', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 },
+    { id: `t_meals_${today}`, isDailyMealsTask: true, mealDate: today, title: '🍽️ Posiłki na dziś', roleId: 'r1', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: 100 }
   ];
 
   // Kopia po stronie telefonu — telefon ma dodatkowo stare zaległe przypomnienie z przed 2 dni oraz nowe zadanie dodane offline
@@ -578,10 +579,10 @@ test('Synchronizacja komputer -> telefon: odklikane zadania, cele, kalendarz, za
     { id: 't_phone_offline', title: 'Nowe zadanie z telefonu offline', roleId: 'r1', q: 2, scheduledDate: today, delayDays: 0, year: parseInt(today.slice(0, 4), 10), createdAt: Date.now() }
   );
 
-  // Na komputerze odklikujemy wszystkie 5 zadań
+  // Na komputerze odklikujemy wszystkie 6 zadań
   ctx.Store.state = JSON.parse(JSON.stringify(base));
   ctx.Store.rebaseline();
-  ['t_reg_1', `t_cal_c_cal1_${today}`, 't_goal_1', `t_saw_s_daily_${today}`, `t_shop_${today}`].forEach(id => {
+  ['t_reg_1', `t_cal_c_cal1_${today}`, 't_goal_1', `t_saw_s_daily_${today}`, `t_shop_${today}`, `t_meals_${today}`].forEach(id => {
     ctx.App.doneTask(id, true);
   });
   const computerCloudState = JSON.parse(JSON.stringify(ctx.Store.state));
@@ -851,11 +852,13 @@ test('Przypomnienie w Ćwiartce II: pokazuje posiłki na dziś, pozwala odhacza�
   ctx.Store.state = st;
   ctx.Store.rebaseline();
 
-  // Bez zaplanowanych posiłków na dziś — brak karty na Matrycy
+  // Nawet bez zaplanowanych posiłków na dziś — w aktywny dzień tygodnia przypomnienie pojawia się na Matrycy (jak Zakupy)
   ctx.App.processDueReminders();
-  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isDailyMealsTask).length, 0);
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isDailyMealsTask).length, 1, 'Przypomnienie o posiłkach powinno pojawić się w aktywny dzień nawet przy pustym menu');
+  const emptyCardHtml = ctx.App.renderTaskCardHtml(ctx.Store.state.tasks.find(t => t.isDailyMealsTask), today, true);
+  assert.ok(emptyCardHtml.includes('Brak zaplanowanych posiłków na dziś'));
 
-  // Dodajemy posiłki na dziś — pojawia się automatyczne przypomnienie w Ćwiartce II (q=2)
+  // Dodajemy posiłki na dziś — ta sama karta od razu pokazuje listę dań (bez duplikatów)
   ctx.App.setMealSlotData(today, 'breakfast', 'Jajecznica na szynce', '2x jajka\nszynka', true);
   ctx.App.setMealSlotData(today, 'lunch', 'Kurczak z ryżem', '300g kurczak\nryż', true);
   ctx.App.processDueReminders();
