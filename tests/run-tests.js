@@ -102,6 +102,7 @@ function createSandbox() {
           id === 'mealsModuleRoot' ||
           id === 'booksModuleRoot' ||
           id === 'peopleModuleRoot' ||
+          id === 'sawContainer' ||
           id === 'matrixGrid' ||
           id === 'horizonBtn5' ||
           id === 'horizonBtn7' ||
@@ -1076,6 +1077,99 @@ test('Cele Główne z podzadaniami, Aktywne vs Kolejka, Rewizja Celów i Plan Ty
   assert.strictEqual(mergedFlat.subtasks.length, 3);
   assert.strictEqual(mergedFlat.subtasks.find(s => s.id === subBacklog.id).done, true);
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
+});
+
+// 25. Opcjonalny timer godziny (startTime) dla zadań w Ostrzeniu Piły (v21.4)
+test('Ostrzenie Piły: opcjonalny timer godziny (np. 20:00), edycja w locie i Store.merge', () => {
+  const ctx = createSandbox();
+  const today = ctx.App.today();
+
+  const raw = ctx.Seed.build();
+  delete raw._isSeedOnly;
+  raw.tasks = [];
+  raw.reminders = [];
+  raw.saw = [
+    {
+      id: 'saw_morning_default',
+      title: 'Ranny nawyk (domyślnie)',
+      roleId: 'r1',
+      q: 2,
+      freq: 'weekdays',
+      leadDays: 0,
+      activeDays: [0, 1, 2, 3, 4, 5, 6],
+      startDate: today,
+      startTime: '25:99', // niepoprawny format powinien wyczyścić się do ''
+      spawnedDates: [],
+      doneDays: [],
+      dismissedDays: []
+    },
+    {
+      id: 'saw_journal_20',
+      title: 'Dziennik z dzisiaj',
+      roleId: 'r2',
+      q: 3,
+      freq: 'weekdays',
+      leadDays: 0,
+      activeDays: [0, 1, 2, 3, 4, 5, 6],
+      startDate: today,
+      startTime: '20:00',
+      spawnedDates: [],
+      doneDays: [],
+      dismissedDays: []
+    }
+  ];
+
+  const norm = ctx.Store.normalizeState(raw);
+  ctx.Store.state = norm;
+  ctx.Store.rebaseline();
+
+  // 1. Normalizacja startTime
+  const defSaw = norm.saw.find(s => s.id === 'saw_morning_default');
+  const journalSaw = norm.saw.find(s => s.id === 'saw_journal_20');
+  assert.strictEqual(defSaw.startTime, '', 'Nieprawidłowa godzina powinna zostać wyczyszczona do ""');
+  assert.strictEqual(journalSaw.startTime, '20:00', 'Poprawna godzina 20:00 powinna zostać zachowana');
+
+  // 2. O 08:00 pojawia się tylko domyślny nawyk; nawyk z 20:00 NIE pojawia się jeszcze o 19:59
+  ctx.App.processDueReminders('08:00');
+  assert.ok(ctx.Store.state.tasks.some(t => t.id === `t_saw_saw_morning_default_${today}`), 'Domyślny nawyk powinien pojawić się rano z klasycznym ID');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.sawId === 'saw_journal_20'), false, 'Nawyk 20:00 nie może pojawić się o 08:00');
+
+  ctx.App.processDueReminders('19:59');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.sawId === 'saw_journal_20'), false, 'Nawyk 20:00 nie może pojawić się o 19:59');
+
+  // 3. O 20:00 pojawia się Dziennik i nie dubluje się przy kolejnych sprawdzeniach
+  const spawnedAt20 = ctx.App.processDueReminders('20:00');
+  assert.strictEqual(spawnedAt20, true, 'O 20:00 processDueReminders powinno wygenerować zadanie');
+  const journalTask = ctx.Store.state.tasks.find(t => t.sawId === 'saw_journal_20');
+  assert.ok(journalTask && journalTask.sawStartTime === '20:00', 'Zadanie powinno mieć zapisane sawStartTime === "20:00"');
+  ctx.App.processDueReminders('20:05');
+  assert.strictEqual(ctx.Store.state.tasks.filter(t => t.sawId === 'saw_journal_20').length, 1, 'Nawyk 20:00 nie może się zdublować');
+
+  // 4. Edycja istniejącego nawyku już wygenerowanego rano -> ustawienie 20:00 o 15:00 usuwa przedwczesne zadanie i pozwala mu wrócić o 20:00 po Store.merge
+  ctx.App.editingSawId = 'saw_morning_default';
+  ctx.App.updateSawStartTime('saw_morning_default', '20:00', '15:00');
+  assert.strictEqual(defSaw.startTime, '20:00');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.sawId === 'saw_morning_default'), false, 'Przedwczesne zadanie poranne powinno zniknąć do 20:00');
+
+  const otherDevice = ctx.Seed.build();
+  delete otherDevice._isSeedOnly;
+  const mergedBefore20 = ctx.Store.merge(ctx.Store.state, otherDevice);
+  ctx.Store.state = mergedBefore20;
+  ctx.App.processDueReminders('19:59');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.sawId === 'saw_morning_default'), false, 'Przed 20:00 zmigrowany nawyk nie może wrócić');
+  ctx.App.processDueReminders('20:00');
+  assert.ok(ctx.Store.state.tasks.some(t => t.sawId === 'saw_morning_default' && t.sawStartTime === '20:00'), 'O 20:00 zmieniony nawyk musi się pojawić');
+
+  // 5. Renderowanie UI pokazuje "⏰ Od 20:00" w tabeli Ostrzenia Piły oraz "⏰ 20:00" na karcie zadania
+  ctx.App.renderSaw();
+  const sawHtml = ctx._elements.get('sawContainer').innerHTML;
+  assert.ok(sawHtml.includes('⏰ Od 20:00'), 'Widok Ostrzenia Piły powinien pokazywać badge godziny');
+  const cardHtml = ctx.App.renderTaskCardHtml(journalTask, today, true);
+  assert.ok(cardHtml.includes('⏰ 20:00'), 'Karta zadania powinna pokazywać godzinę startu');
+
+  // 6. Store.sig zachowuje idempotentność po merge
+  const mergedSelf = ctx.Store.merge(ctx.Store.state, ctx.Store.state);
+  assert.strictEqual(ctx.Store.sig(ctx.Store.state), ctx.Store.sig(mergedSelf));
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

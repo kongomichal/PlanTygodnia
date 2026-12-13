@@ -54,6 +54,25 @@ const App = {
       this.ensureImportedBooks();
     }
     this.renderAll();
+
+    // Automatyczne dobudzenie przypomnień z Ostrzenia Piły po osiągnięciu ustawionej godziny (np. 20:00)
+    if (typeof document !== 'undefined' && !this._sawVisibilityBound) {
+      this._sawVisibilityBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) this.checkTimedSawReminders();
+      });
+    }
+    if (typeof setInterval === 'function' && !this._sawTimerInterval) {
+      this._sawTimerInterval = setInterval(() => this.checkTimedSawReminders(), 30000);
+    }
+  },
+
+  checkTimedSawReminders() {
+    let authAct = false;
+    try { authAct = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
+    if (authAct && window.Sync && !window.Sync.initialSyncComplete) return;
+    const spawned = this.processDueReminders();
+    if (spawned) this.renderAll();
   },
 
   initTheme() {
@@ -704,7 +723,7 @@ const App = {
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800; cursor:pointer;" onclick="App.switchTab('people')" title="Otwórz listę Bliscy & Rodzina">👥 Bliscy</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 Zakupy ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ Posiłki ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
-      t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
+      t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}${t.sawStartTime ? ` · ⏰ ${this.esc(t.sawStartTime)}` : ''}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
       daysUntil > 0 ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" title="Przypomnienie z wyprzedzeniem — termin właściwy: ${t.scheduledDate}">🔔 Za ${daysUntil}d (${this.esc((t.scheduledDate || '').slice(5))})</span>` : '',
       delay > 0 ? `<span class="task-meta-pill" style="color:var(--crimson); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.25); font-weight:800;" title="Zaplanowane na: ${t.scheduledDate} — opóźnienie: ${delay} dni">⏳ ${delay} ${delay === 1 ? 'dzień' : 'dni'} opóźnienia</span>` : ''
@@ -716,7 +735,7 @@ const App = {
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" onclick="App.switchTab('people')">👥</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
-      t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}</span>` : '',
+      t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}${t.sawStartTime ? ` · ${this.esc(t.sawStartTime)}` : ''}</span>` : '',
       t.fromCalendarDate ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📅 ${this.esc(t.fromCalendarDate.slice(5))}</span>` : '',
       daysUntil > 0 ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🔔 ${daysUntil}d</span>` : '',
       delay > 0 ? `<span class="task-meta-pill" style="color:var(--crimson); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.25); font-weight:800;" title="Opóźnienie: ${delay} dni">⏳ ${delay}d</span>` : ''
@@ -1299,8 +1318,21 @@ const App = {
   },
 
   /* ---- KALENDARZ I OSTRZENIE PIŁY: MATERIALIZACJA ZADAŃ I LICZENIE OPÓŹNIEŃ ---- */
-  processDueReminders() {
+  normalizeSawStartTime(val) {
+    const str = String(val || '').trim();
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(str) ? str : '';
+  },
+
+  getNowTimeHHMM(nowDate = new Date()) {
+    const dt = (nowDate instanceof Date && !isNaN(nowDate.getTime())) ? nowDate : new Date();
+    return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  },
+
+  processDueReminders(overrideNow = null) {
     const today = this.today();
+    const nowHHMM = (typeof overrideNow === 'string' && this.normalizeSawStartTime(overrideNow))
+      ? this.normalizeSawStartTime(overrideNow)
+      : this.getNowTimeHHMM((overrideNow instanceof Date && !isNaN(overrideNow.getTime())) ? overrideNow : new Date());
     let changed = false;
     let spawnedNewTask = false;
 
@@ -1384,11 +1416,17 @@ const App = {
       const horizonDate = D.addDays(today, leadDays);
       const minStart = s.freq === 'weekdays' ? D.addDays(today, -45) : D.addDays(today, -370);
       const dueDates = this.getSawOccurrencesInRange(s, minStart, horizonDate);
+      const startTime = this.normalizeSawStartTime(s.startTime);
 
       // Wybierz wyłącznie NAJNOWSZY należny termin (nie nadrabiaj hurtowo pominiętych dni z przeszłości)
       const pendingDates = dueDates.filter(cur => {
-        const taskId = `t_saw_${s.id}_${cur}`;
-        const alreadySpawned = s.spawnedDates.includes(cur);
+        if (startTime) {
+          const activationDate = leadDays > 0 ? D.addDays(cur, -leadDays) : cur;
+          if (activationDate === today && nowHHMM < startTime) return false;
+        }
+        const spawnKey = startTime ? `${cur}@${startTime}` : cur;
+        const taskId = startTime ? `t_saw_${s.id}_${cur}_${startTime.replace(':', '')}` : `t_saw_${s.id}_${cur}`;
+        const alreadySpawned = s.spawnedDates.includes(spawnKey);
         const alreadyDone = s.doneDays.includes(cur);
         const alreadyDismissed = s.dismissedDays.includes(cur) || Boolean(Store.state.deleted && Store.state.deleted['tasks:' + taskId]);
         return !alreadySpawned && !alreadyDone && !alreadyDismissed;
@@ -1398,10 +1436,12 @@ const App = {
         const latestCur = pendingDates[pendingDates.length - 1];
         // Oznacz ewentualne starsze pominięte terminy jako przetworzone, żeby nie tworzyły zaległych duplikatów
         pendingDates.slice(0, -1).forEach(oldCur => {
-          if (!s.spawnedDates.includes(oldCur)) s.spawnedDates.push(oldCur);
+          const oldKey = startTime ? `${oldCur}@${startTime}` : oldCur;
+          if (!s.spawnedDates.includes(oldKey)) s.spawnedDates.push(oldKey);
         });
 
-        const taskId = `t_saw_${s.id}_${latestCur}`;
+        const latestKey = startTime ? `${latestCur}@${startTime}` : latestCur;
+        const taskId = startTime ? `t_saw_${s.id}_${latestCur}_${startTime.replace(':', '')}` : `t_saw_${s.id}_${latestCur}`;
         if (!Store.state.tasks.some(t => t.id === taskId)) {
           Store.state.tasks.push({
             id: taskId,
@@ -1413,6 +1453,7 @@ const App = {
             sawId: s.id,
             sawDate: latestCur,
             sawFreq: s.freq,
+            sawStartTime: startTime,
             leadDays,
             delayDays: Math.max(0, D.diff(today, latestCur)),
             year: parseInt(latestCur.slice(0, 4), 10) || Store.state.year,
@@ -1420,7 +1461,7 @@ const App = {
           });
           spawnedNewTask = true;
         }
-        if (!s.spawnedDates.includes(latestCur)) s.spawnedDates.push(latestCur);
+        if (!s.spawnedDates.includes(latestKey)) s.spawnedDates.push(latestKey);
         changed = true;
       }
     });
@@ -1690,6 +1731,7 @@ const App = {
       const canSyncNow = !window.Sync || window.Sync.initialSyncComplete;
       Store.persist(false, Boolean(canSyncNow && spawnedNewTask), false);
     }
+    return spawnedNewTask;
   },
 
   changeMonth(d) {
@@ -2278,6 +2320,60 @@ const App = {
     this.renderAll();
   },
 
+  updateSawStartTime(id, newTimeVal, overrideNow = null) {
+    if (this.editingSawId !== id) return;
+    const s = (Store.state.saw || []).find(x => x.id === id);
+    if (!s) return;
+    const normTime = this.normalizeSawStartTime(newTimeVal);
+    s.startTime = normTime;
+    const today = this.today();
+    const leadDays = Math.max(0, parseInt(s.leadDays, 10) || 0);
+    const nowHHMM = (typeof overrideNow === 'string' && this.normalizeSawStartTime(overrideNow))
+      ? this.normalizeSawStartTime(overrideNow)
+      : this.getNowTimeHHMM((overrideNow instanceof Date && !isNaN(overrideNow.getTime())) ? overrideNow : new Date());
+
+    if (!Array.isArray(s.spawnedDates)) s.spawnedDates = [];
+
+    if (normTime) {
+      const removedDates = [];
+      Store.state.tasks = (Store.state.tasks || []).filter(t => {
+        if (t.sawId !== s.id) return true;
+        const tDate = t.sawDate || t.scheduledDate || today;
+        const activationDate = leadDays > 0 ? D.addDays(tDate, -leadDays) : tDate;
+        if (activationDate === today && nowHHMM < normTime) {
+          removedDates.push(tDate);
+          return false;
+        }
+        t.sawStartTime = normTime;
+        return true;
+      });
+      if (removedDates.length > 0) {
+        s.spawnedDates = s.spawnedDates.filter(k => !removedDates.some(d => k === d || String(k).startsWith(d + '@')));
+      }
+    } else {
+      let hasActive = false;
+      (Store.state.tasks || []).forEach(t => {
+        if (t.sawId === s.id) {
+          t.sawStartTime = '';
+          hasActive = true;
+        }
+      });
+      if (!hasActive) {
+        s.spawnedDates = s.spawnedDates.filter(k => k !== today && !String(k).startsWith(today + '@'));
+      }
+    }
+
+    this.processDueReminders(overrideNow);
+    const prevProc = this._processingReminders;
+    this._processingReminders = true;
+    try {
+      this.save();
+      this.renderAll();
+    } finally {
+      this._processingReminders = prevProc;
+    }
+  },
+
   toggleSawActiveDay(id, dowIdx) {
     if (this.editingSawId !== id) return; // Zablokowane jeśli nie kliknięto „Edytuj”
     const s = Store.state.saw.find(x => x.id === id);
@@ -2418,7 +2514,7 @@ const App = {
             <th style="width:28%;">Ostrzenie Piły (Nawyk / Zadanie cykliczne)</th>
             <th style="width:20%;">Rola (Gdzie wskakuje)</th>
             <th style="width:8%;">Ćwiartka</th>
-            <th style="width:44%;">Cykl, Data Startu & Wyprzedzenie</th>
+            <th style="width:44%;">Cykl, Data Startu, Godzina & Wyprzedzenie</th>
           </tr>
         </thead>
         <tbody>
@@ -2427,6 +2523,7 @@ const App = {
             const freq = s.freq || 'weekdays';
             const leadDays = Math.max(0, parseInt(s.leadDays, 10) || 0);
             const startDate = s.startDate || this.today();
+            const startTime = this.normalizeSawStartTime(s.startTime);
             const nextOcc = this.getSawNextOccurrence(s);
             const act = Array.isArray(s.activeDays) ? s.activeDays : [0,1,2,3,4,5,6];
             const role = Store.state.roles.find(r => r.id === (s.roleId || 'r1')) || Store.state.roles[0];
@@ -2447,6 +2544,11 @@ const App = {
                     ${nextOcc ? `
                       <span style="font-size:0.7rem; color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); padding:1px 7px; border-radius:999px; font-weight:700;">
                         ⏭️ Następny: ${this.esc(nextOcc)}
+                      </span>
+                    ` : ''}
+                    ${startTime ? `
+                      <span style="font-size:0.7rem; color:var(--accent); background:var(--accent-light); border:1px solid var(--border); padding:1px 7px; border-radius:999px; font-weight:700;">
+                        ⏰ Od ${this.esc(startTime)}
                       </span>
                     ` : ''}
                     ${leadDays > 0 ? `
@@ -2520,6 +2622,13 @@ const App = {
                             <option value="14" ${leadDays === 14 ? 'selected' : ''}>14 dni wcześniej (2 tygodnie)</option>
                             <option value="30" ${leadDays === 30 ? 'selected' : ''}>30 dni wcześniej (1 miesiąc)</option>
                           </select>
+                        </div>
+                        <div>
+                          <label style="font-size:0.68rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:2px;">⏰ Godzina pojawienia się (opcjonalnie):</label>
+                          <div style="display:flex; gap:4px; align-items:center;">
+                            <input type="time" class="input-clean" style="padding:4px 8px; font-weight:600; font-size:0.76rem; flex:1;" value="${this.esc(startTime)}" onchange="App.updateSawStartTime('${s.id}', this.value)" title="Zostaw puste, aby przypomnienie wskakiwało od początku dnia">
+                            ${startTime ? `<button type="button" class="btn" style="padding:4px 8px; font-size:0.72rem;" onclick="App.updateSawStartTime('${s.id}', '')" title="Wyczyść godzinę (domyślnie od rana)">✕</button>` : ''}
+                          </div>
                         </div>
                       </div>
                     ` : ''}
@@ -2646,6 +2755,12 @@ const App = {
               </div>
             </div>
 
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">⏰ Godzina pojawienia się (opcjonalnie):</label>
+              <input type="time" name="startTime" class="input-clean" style="font-weight:700;" value="">
+              <div style="font-size:0.68rem; color:var(--text-dim); margin-top:3px;">Zostaw puste, aby przypomnienie wskakiwało od początku dnia (domyślnie) — np. ustaw 20:00 dla wieczornego dziennika.</div>
+            </div>
+
             <button type="submit" class="btn btn-primary" style="justify-content:center; padding:10px;">
               + Zapisz w Ostrzeniu Piły
             </button>
@@ -2664,6 +2779,7 @@ const App = {
     const freq = form.freq ? form.freq.value : 'weekdays';
     const startDate = (form.startDate && form.startDate.value) ? form.startDate.value : this.today();
     const leadDays = form.leadDays ? (parseInt(form.leadDays.value, 10) || 0) : 0;
+    const startTime = this.normalizeSawStartTime(form.startTime ? form.startTime.value : '');
 
     Store.state.saw.push({
       id: 's_' + Date.now(),
@@ -2673,6 +2789,7 @@ const App = {
       q,
       freq,
       leadDays,
+      startTime,
       activeDays: [...this.newSawDays],
       startDate,
       spawnedDates: [],

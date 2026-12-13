@@ -190,6 +190,8 @@ const Store = {
       if (!item.startDate) item.startDate = todayStr;
       if (!item.freq) item.freq = 'weekdays';
       if (typeof item.leadDays !== 'number' || isNaN(item.leadDays)) item.leadDays = parseInt(item.leadDays, 10) || 0;
+      const rawStartTime = String(item.startTime || '').trim();
+      item.startTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawStartTime) ? rawStartTime : '';
       if (!Array.isArray(item.spawnedDates)) item.spawnedDates = [];
       if (!Array.isArray(item.doneDays)) item.doneDays = [];
       if (!Array.isArray(item.dismissedDays)) item.dismissedDays = [];
