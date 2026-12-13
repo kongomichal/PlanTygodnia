@@ -1257,6 +1257,107 @@ test('Moduł Dziennik: zadanie o 20:00, zapis 3 pytań, piękne archiwum i Store
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
+// 28. Plan tygodnia + cele: 4 interaktywne podzadania (kwadraciki jak w posiłkach) + edycja w Ostrzeniu Piły (v21.6)
+test('Plan tygodnia + cele: 4 interaktywne podzadania na karcie Matrycy, odklikiwanie i Store.merge', () => {
+  const ctx = createSandbox();
+  const today = ctx.App.today();
+
+  const raw = ctx.Seed.build();
+  delete raw._isSeedOnly;
+  raw.journalConfig.enabled = false;
+  raw.mealsConfig.enabled = false;
+  raw.booksConfig.enabled = false;
+  raw.peopleConfig.enabled = false;
+  raw.saw = [
+    {
+      id: 'saw_weekly_plan',
+      title: 'Plan tygodnia + cele',
+      roleId: 'r2',
+      q: 2,
+      freq: 'weekdays',
+      activeDays: [4],
+      startDate: today,
+      spawnedDates: [today],
+      doneDays: [],
+      dismissedDays: [],
+      createdAt: 100
+    },
+    {
+      id: 'saw_other',
+      title: 'Biblia',
+      roleId: 'r2',
+      q: 2,
+      freq: 'weekdays',
+      activeDays: [0, 1, 2, 3, 4, 5, 6],
+      startDate: today,
+      spawnedDates: [],
+      doneDays: [],
+      dismissedDays: [],
+      createdAt: 100
+    }
+  ];
+  raw.tasks = [
+    {
+      id: `t_saw_saw_weekly_plan_${today}`,
+      title: 'Plan tygodnia + cele',
+      roleId: 'r2',
+      q: 2,
+      scheduledDate: today,
+      sawId: 'saw_weekly_plan',
+      sawDate: today,
+      createdAt: 100
+    }
+  ];
+
+  const norm = ctx.Store.normalizeState(raw);
+  ctx.Store.state = norm;
+  ctx.Store.rebaseline();
+
+  // 1. Istniejący wpis "Plan tygodnia + cele" automatycznie dostaje 4 podzadania, a inny nawyk zostaje z []
+  const planSaw = norm.saw.find(s => s.id === 'saw_weekly_plan');
+  const otherSaw = norm.saw.find(s => s.id === 'saw_other');
+  assert.strictEqual(planSaw.checklist.length, 4, 'Plan tygodnia powinien mieć domyślnie 4 podzadania');
+  assert.strictEqual(otherSaw.checklist.length, 0, 'Zwykły nawyk nie powinien dostawać domyślnej checklisty');
+
+  // 2. Karta zadania na Matrycy renderuje interaktywne kwadraciki ze wszystkimi 4 krokami
+  const planTask = ctx.Store.state.tasks.find(t => t.sawId === 'saw_weekly_plan');
+  const html0 = ctx.App.renderTaskCardHtml(planTask, today, true);
+  assert.ok(html0.includes('0/4'));
+  assert.ok(html0.includes('Zaplanować zadania z szybkiego notatnika'));
+  assert.ok(html0.includes('Zaplanować zadania z segregatora'));
+  assert.ok(html0.includes('Zaplanować zadania z celów'));
+  assert.ok(html0.includes('Planowanie tygodnia robót'));
+  assert.ok(html0.includes('sub-check-btn'));
+
+  // 3. Odklikanie i cofnięcie odklikania podzadania działa oraz przeżywa Store.merge
+  ctx.App.toggleSawSubtaskCheck(planTask.id, 'wp_notepad');
+  ctx.App.toggleSawSubtaskCheck(planTask.id, 'wp_work');
+  assert.strictEqual(planTask.checkedChecklistIds.length, 2);
+  const html2 = ctx.App.renderTaskCardHtml(planTask, today, true);
+  assert.ok(html2.includes('2/4') && html2.includes('✓ Zrobione'));
+
+  const otherDevice = ctx.Seed.build();
+  delete otherDevice._isSeedOnly;
+  const merged = ctx.Store.merge(ctx.Store.state, otherDevice);
+  const mergedTask = merged.tasks.find(t => t.id === planTask.id);
+  assert.ok(mergedTask && mergedTask.checkedChecklistIds.includes('wp_notepad') && mergedTask.checkedChecklistIds.includes('wp_work'));
+
+  ctx.App.toggleSawSubtaskCheck(planTask.id, 'wp_notepad');
+  assert.strictEqual(planTask.checkedChecklistIds.includes('wp_notepad'), false);
+
+  // 4. Dodanie i usunięcie własnego podzadania w Ostrzeniu Piły (pusta lista nie przywraca domyślnych po normalizeState)
+  ctx.App.addSawChecklistItem('saw_other', null, 'Własny krok 1');
+  assert.strictEqual(otherSaw.checklist.length, 1);
+  ctx.App.removeSawChecklistItem('saw_other', otherSaw.checklist[0].id);
+  assert.strictEqual(otherSaw.checklist.length, 0);
+
+  // Jeśli użytkownik celowo wyczyści checklistę planu tygodnia, normalizeState jej nie nadpisuje
+  planSaw.checklist = [];
+  const reNorm = ctx.Store.normalizeState(ctx.Store.state);
+  assert.strictEqual(reNorm.saw.find(s => s.id === 'saw_weekly_plan').checklist.length, 0);
+  assert.strictEqual(ctx.Store.sig(reNorm), ctx.Store.sig(ctx.Store.merge(reNorm, reNorm)));
+});
+
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
 if (failed > 0) {
   process.exit(1);

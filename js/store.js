@@ -98,6 +98,9 @@ const Store = {
       if (!t.scheduledDate) {
         t.scheduledDate = t.fromCalendarDate || t.sawDate || t.date || (t.createdAt ? new Date(t.createdAt).toISOString().slice(0, 10) : todayStr);
       }
+      if (Array.isArray(t.checkedChecklistIds)) {
+        t.checkedChecklistIds = [...new Set(t.checkedChecklistIds.map(String))];
+      }
     });
     if (!Array.isArray(s.later)) s.later = [];
     if (!Array.isArray(s.laterFolders)) s.laterFolders = [];
@@ -185,6 +188,13 @@ const Store = {
     delete s.addedDefaultBookTrackerV158;
     delete s.fixedInitialBookStartV159;
 
+    const DEFAULT_WEEKLY_PLAN_CHECKLIST = [
+      { id: 'wp_notepad', text: 'Zaplanować zadania z szybkiego notatnika', icon: '📝', targetTab: 'quickpad' },
+      { id: 'wp_later', text: 'Zaplanować zadania z segregatora', icon: '📁', targetTab: 'later' },
+      { id: 'wp_goals', text: 'Zaplanować zadania z celów', icon: '🎯', targetTab: 'goals' },
+      { id: 'wp_work', text: 'Planowanie tygodnia robót', icon: '💼', targetTab: 'work_calendar' }
+    ];
+
     s.saw.forEach(item => {
       if (!item || typeof item !== 'object') return;
       if (!item.startDate) item.startDate = todayStr;
@@ -192,6 +202,20 @@ const Store = {
       if (typeof item.leadDays !== 'number' || isNaN(item.leadDays)) item.leadDays = parseInt(item.leadDays, 10) || 0;
       const rawStartTime = String(item.startTime || '').trim();
       item.startTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawStartTime) ? rawStartTime : '';
+      if (item.checklist === undefined && /plan.*tygodni/i.test(String(item.title || ''))) {
+        item.checklist = DEFAULT_WEEKLY_PLAN_CHECKLIST.map(c => ({ ...c }));
+      } else if (Array.isArray(item.checklist)) {
+        item.checklist = item.checklist
+          .filter(c => c && typeof c === 'object' && String(c.text || '').trim())
+          .map((c, idx) => ({
+            id: String(c.id || ('sc_' + idx)),
+            text: String(c.text).trim(),
+            icon: String(c.icon || '').trim(),
+            targetTab: String(c.targetTab || '').trim()
+          }));
+      } else {
+        item.checklist = [];
+      }
       if (!Array.isArray(item.spawnedDates)) item.spawnedDates = [];
       if (!Array.isArray(item.doneDays)) item.doneDays = [];
       if (!Array.isArray(item.dismissedDays)) item.dismissedDays = [];

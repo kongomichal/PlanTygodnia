@@ -712,6 +712,8 @@ const App = {
     const isDailyMealsTask = Boolean(t.isDailyMealsTask);
     const isPeopleTask = Boolean(t.isPeopleTask);
     const isJournalTask = Boolean(t.isJournalTask);
+    const sawObj = t.sawId ? (Store.state.saw || []).find(s => s && s.id === t.sawId) : null;
+    const hasSawChecklist = Boolean(sawObj && Array.isArray(sawObj.checklist) && sawObj.checklist.length > 0);
     const personObj = isPeopleTask ? (Store.state.people || []).find(p => p && p.id === t.personId) : null;
     const displayTitle = isBookTask
       ? (activeBookObj ? `📚 Książka: „${activeBookObj.title}”` : '📚 Czytanie książki')
@@ -762,7 +764,7 @@ const App = {
       : ((isShoppingTask || isPeopleTask) ? 'border-left: 3px solid var(--amber);' : ((isBookTask || isJournalTask) ? 'border-left: 3px solid var(--accent);' : ''));
 
     return `
-      <div class="task-row task-row-macos ${(isBookTask || isShoppingTask || isDailyMealsTask || isJournalTask) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
+      <div class="task-row task-row-macos ${(isBookTask || isShoppingTask || isDailyMealsTask || isJournalTask || hasSawChecklist) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
         <!-- Pasek górny na telefonie: wszystko w JEDNEJ linii (Checkbox + Filar + Data + Opóźnienie + Q + Akcje) -->
         <div class="task-mobile-meta-bar">
           <div class="task-mobile-meta-left">
@@ -798,6 +800,7 @@ const App = {
         ${isShoppingTask ? this.renderShoppingCardWidget(t) : ''}
         ${isDailyMealsTask ? this.renderDailyMealsCardWidget(t) : ''}
         ${isJournalTask ? this.renderJournalCardWidget(t) : ''}
+        ${hasSawChecklist ? this.renderSawChecklistCardWidget(t, sawObj) : ''}
       </div>
     `;
   },
@@ -2384,6 +2387,103 @@ const App = {
     this.processDueReminders();
   },
 
+  scrollToQuickPad() {
+    if (this.activeTab !== 'matrix') this.switchTab('matrix');
+    setTimeout(() => {
+      const card = document.getElementById('quickPadCard');
+      if (card && typeof card.scrollIntoView === 'function') {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      const ed = document.getElementById('quickPadEditor');
+      if (ed && typeof ed.focus === 'function') ed.focus();
+    }, 60);
+  },
+
+  renderSawChecklistCardWidget(t, sawObj) {
+    const items = (sawObj && Array.isArray(sawObj.checklist)) ? sawObj.checklist : [];
+    if (!items.length) return '';
+    const checkedSet = new Set(Array.isArray(t.checkedChecklistIds) ? t.checkedChecklistIds : []);
+    const doneCount = items.filter(it => checkedSet.has(it.id)).length;
+    const allDone = doneCount === items.length;
+
+    const getJumpBtn = (targetTab) => {
+      if (targetTab === 'quickpad') {
+        return `<button type="button" class="btn" style="padding:2px 7px; font-size:0.68rem;" onclick="event.stopPropagation(); App.scrollToQuickPad();" title="Przejdź do Szybkiego Notatnika">📝 Notatnik</button>`;
+      }
+      if (targetTab === 'later') {
+        return `<button type="button" class="btn" style="padding:2px 7px; font-size:0.68rem;" onclick="event.stopPropagation(); App.switchTab('later');" title="Otwórz Na później / Segregatory">📁 Segregatory</button>`;
+      }
+      if (targetTab === 'goals') {
+        return `<button type="button" class="btn" style="padding:2px 7px; font-size:0.68rem;" onclick="event.stopPropagation(); App.switchTab('goals');" title="Otwórz zakładkę Cele">🎯 Cele</button>`;
+      }
+      if (targetTab === 'work_calendar') {
+        return `<button type="button" class="btn" style="padding:2px 7px; font-size:0.68rem;" onclick="event.stopPropagation(); App.switchTab('work_calendar');" title="Otwórz Kalendarz firmowy">💼 Robota</button>`;
+      }
+      return '';
+    };
+
+    return `
+      <div class="book-tracker-box" style="border-color:var(--emerald-border);" onclick="event.stopPropagation()">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:0.74rem; font-weight:800; color:${allDone ? 'var(--emerald)' : 'var(--text-main)'};">
+            ${allDone ? '✅ Wszystkie podzadania zrobione:' : '📋 Podzadania do odhaczenia:'} <strong>${doneCount}/${items.length}</strong>
+          </span>
+        </div>
+        <div class="daily-meals-sublist">
+          ${items.map(it => {
+            const isChecked = checkedSet.has(it.id);
+            const jumpHtml = getJumpBtn(it.targetTab);
+            return `
+              <div class="daily-meal-subitem ${isChecked ? 'checked' : ''}" onclick="App.toggleSawSubtaskCheck('${this.esc(t.id)}', '${this.esc(it.id)}')" title="${isChecked ? 'Kliknij, aby cofnąć odhaczenie' : 'Kliknij, aby odhaczyć to podzadanie'}">
+                <button type="button" class="sub-check-btn ${isChecked ? 'checked' : ''}" aria-pressed="${isChecked ? 'true' : 'false'}" aria-label="${this.esc(it.text)}">${isChecked ? '✓' : ''}</button>
+                <span class="daily-meal-subtext">${it.icon ? `${this.esc(it.icon)} ` : ''}${this.esc(it.text)}</span>
+                ${jumpHtml}
+                ${isChecked ? `<span class="daily-meal-done-pill">✓ Zrobione</span>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  toggleSawSubtaskCheck(taskId, subId) {
+    const t = (Store.state.tasks || []).find(x => x && x.id === taskId);
+    if (!t || !subId) return;
+    if (!Array.isArray(t.checkedChecklistIds)) t.checkedChecklistIds = [];
+    const idx = t.checkedChecklistIds.indexOf(subId);
+    if (idx >= 0) t.checkedChecklistIds.splice(idx, 1);
+    else t.checkedChecklistIds.push(subId);
+    this.save();
+    this.renderMatrix();
+  },
+
+  addSawChecklistItem(sawId, inputId, directText = null) {
+    const s = (Store.state.saw || []).find(x => x && x.id === sawId);
+    if (!s) return;
+    const inp = inputId ? document.getElementById(inputId) : null;
+    const txt = String(directText !== null ? directText : (inp ? inp.value : '')).trim();
+    if (!txt) return;
+    if (!Array.isArray(s.checklist)) s.checklist = [];
+    s.checklist.push({
+      id: 'sc_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      text: txt,
+      icon: '',
+      targetTab: ''
+    });
+    if (inp) inp.value = '';
+    this.save();
+    this.renderAll();
+  },
+
+  removeSawChecklistItem(sawId, subId) {
+    const s = (Store.state.saw || []).find(x => x && x.id === sawId);
+    if (!s || !Array.isArray(s.checklist)) return;
+    s.checklist = s.checklist.filter(c => c && c.id !== subId);
+    this.save();
+    this.renderAll();
+  },
+
   updateSawFreq(id, newFreq) {
     if (this.editingSawId !== id) return;
     const s = Store.state.saw.find(x => x.id === id);
@@ -2650,6 +2750,11 @@ const App = {
                         🔔 Przypomnienie: ${this.esc(this.getSawLeadLabel(leadDays))}
                       </span>
                     ` : ''}
+                    ${(Array.isArray(s.checklist) && s.checklist.length > 0) ? `
+                      <span style="font-size:0.7rem; color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); padding:1px 7px; border-radius:999px; font-weight:700;">
+                        ☑️ ${s.checklist.length} ${s.checklist.length === 1 ? 'podzadanie' : (s.checklist.length < 5 ? 'podzadania' : 'podzadań')}
+                      </span>
+                    ` : ''}
                   </div>
                 </td>
                 <td>
@@ -2723,6 +2828,23 @@ const App = {
                             <input type="time" class="input-clean" style="padding:4px 8px; font-weight:600; font-size:0.76rem; flex:1;" value="${this.esc(startTime)}" onchange="App.updateSawStartTime('${s.id}', this.value)" title="Zostaw puste, aby przypomnienie wskakiwało od początku dnia">
                             ${startTime ? `<button type="button" class="btn" style="padding:4px 8px; font-size:0.72rem;" onclick="App.updateSawStartTime('${s.id}', '')" title="Wyczyść godzinę (domyślnie od rana)">✕</button>` : ''}
                           </div>
+                        </div>
+                      </div>
+                      <div style="padding:10px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm);">
+                        <div style="font-size:0.68rem; font-weight:700; color:var(--text-muted); margin-bottom:6px;">☑️ Podzadania na karcie w Matrycy (opcjonalna checklista):</div>
+                        ${(Array.isArray(s.checklist) && s.checklist.length) ? `
+                          <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:7px;">
+                            ${s.checklist.map(c => `
+                              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 8px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; font-size:0.76rem;">
+                                <span>${c.icon ? `${this.esc(c.icon)} ` : ''}${this.esc(c.text)}</span>
+                                <button type="button" class="btn" style="padding:1px 6px; font-size:0.7rem;" onclick="App.removeSawChecklistItem('${s.id}', '${this.esc(c.id)}')" title="Usuń podzadanie">✕</button>
+                              </div>
+                            `).join('')}
+                          </div>
+                        ` : ''}
+                        <div style="display:flex; gap:6px; align-items:center;">
+                          <input type="text" id="sawCheckInp_${this.esc(s.id)}" class="input-clean" style="padding:4px 8px; font-size:0.76rem; flex:1;" placeholder="+ Nowe podzadanie na karcie..." onkeydown="if(event.key==='Enter'){event.preventDefault(); App.addSawChecklistItem('${s.id}', 'sawCheckInp_${this.esc(s.id)}');}">
+                          <button type="button" class="btn btn-primary" style="padding:4px 10px; font-size:0.74rem;" onclick="App.addSawChecklistItem('${s.id}', 'sawCheckInp_${this.esc(s.id)}')">+ Dodaj</button>
                         </div>
                       </div>
                     ` : ''}
