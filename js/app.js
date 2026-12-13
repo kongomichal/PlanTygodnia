@@ -3527,28 +3527,25 @@ const App = {
 
     return `
       <div class="covey-goal-card ${isQueued ? 'is-queued' : ''}">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <!-- Górny pasek: tagi po lewej + wyłącznie kompaktowe ✏️ i ✕ po prawej -->
+        <div class="covey-goal-topbar">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex:1; min-width:0;">
             <span class="task-role-pill" style="cursor:default;">${r ? `${r.emoji} ${this.esc(r.name)}` : ''}</span>
             <span class="task-meta-pill" style="font-weight:800; ${isQueued ? 'color:var(--text-muted); background:var(--surface);' : 'color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3);'}">
               ${isQueued ? '⏸️ W kolejce' : '🔥 Aktywny'}
             </span>
             ${g.horizonLabel ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">⏳ ${this.esc(g.horizonLabel)}</span>` : ''}
           </div>
-          <div style="display:flex; gap:4px; flex-shrink:0; flex-wrap:wrap;">
-            <button type="button" class="btn" style="padding:3px 8px; font-size:0.71rem;" onclick="App.toggleGoalStatus('${g.id}')" title="${isQueued ? 'Przenieś do Aktywnych teraz' : 'Odłóż spokojnie do kolejki na później'}">
-              ${isQueued ? '🔥 Aktywuj' : '⏸️ Kolejka'}
-            </button>
-            <button type="button" class="btn" style="padding:3px 8px; font-size:0.71rem;" onclick="App.openQuarterlyGoalModal('${g.id}')" title="Edytuj cel">✏️</button>
-            <button type="button" class="btn" style="padding:3px 8px; font-size:0.71rem; color:var(--emerald); border-color:var(--emerald-border); background:var(--emerald-light);" onclick="App.archiveQuarterlyGoal('${g.id}')" title="Oznacz cel jako ukończony i przenieś do Archiwum">✓ Zrobione</button>
-            <button type="button" class="btn" style="padding:3px 7px; font-size:0.71rem;" onclick="App.deleteQuarterlyGoal('${g.id}')" title="Usuń cel">✕</button>
+          <div style="display:flex; gap:4px; flex-shrink:0;">
+            <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.openQuarterlyGoalModal('${g.id}')" title="Edytuj cel">✏️</button>
+            <button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.deleteQuarterlyGoal('${g.id}')" title="Usuń cel">✕</button>
           </div>
         </div>
 
-        <div style="font-size:0.98rem; font-weight:800; color:var(--text-main); line-height:1.35;">🎯 ${this.esc(g.title)}</div>
+        <div style="font-size:0.98rem; font-weight:800; color:var(--text-main); line-height:1.35; overflow-wrap:anywhere;">🎯 ${this.esc(g.title)}</div>
 
         ${g.criteria ? `
-          <div style="font-size:0.76rem; color:var(--text-muted); background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:7px 9px; line-height:1.4;">
+          <div style="font-size:0.76rem; color:var(--text-muted); background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:7px 9px; line-height:1.4; overflow-wrap:anywhere;">
             <strong style="color:var(--text-main);">🏁 Po czym poznam:</strong> ${this.esc(g.criteria)}
           </div>
         ` : ''}
@@ -3571,15 +3568,17 @@ const App = {
             const isSchedOpen = this._schedulingGoalSubId === `${g.id}:${sub.id}`;
             return `
               <div class="goal-sub-item ${sub.done ? 'is-done' : ''}">
-                <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                <div style="display:flex; align-items:center; gap:7px; min-width:0; flex:1; flex-wrap:wrap;">
                   <button type="button" class="goal-sub-check ${sub.done ? 'checked' : ''}" onclick="App.toggleGoalSubtaskDone('${g.id}', '${sub.id}')" title="${sub.done ? 'Cofnij odhaczenie' : 'Odhacz krok jako wykonany'}">
                     ${sub.done ? '✓' : ''}
                   </button>
                   <span class="goal-sub-title">${this.esc(sub.title)}</span>
-                  ${sub.scheduledDate
-                    ? `<span class="goal-sub-sched-pill" onclick="App.toggleGoalSubtaskScheduleEditor('${g.id}', '${sub.id}')" title="Zaplanowane na ${this.esc(sub.scheduledDate)} (Q${sub.q || 2}) — kliknij, aby zmienić dzień">📅 ${this.esc(sub.scheduledDate.slice(5))} · Q${sub.q || 2}</span>`
-                    : (!sub.done ? `<button type="button" class="btn" style="padding:2px 7px; font-size:0.69rem; color:var(--accent);" onclick="App.toggleGoalSubtaskScheduleEditor('${g.id}', '${sub.id}')" title="Wrzuć ten krok do Kalendarza i Matrycy">📅 Zaplanuj</button>` : '')}
-                  <button type="button" class="btn" style="padding:2px 6px; font-size:0.68rem;" onclick="App.deleteGoalSubtask('${g.id}', '${sub.id}')" title="Usuń podzadanie">✕</button>
+                  <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                    ${sub.scheduledDate
+                      ? `<span class="goal-sub-sched-pill" onclick="App.toggleGoalSubtaskScheduleEditor('${g.id}', '${sub.id}')" title="Zaplanowane na ${this.esc(sub.scheduledDate)} (Q${sub.q || 2}) — kliknij, aby zmienić dzień">📅 ${this.esc(sub.scheduledDate.slice(5))} · Q${sub.q || 2}</span>`
+                      : (!sub.done ? `<button type="button" class="btn" style="padding:2px 7px; font-size:0.69rem; color:var(--accent);" onclick="App.toggleGoalSubtaskScheduleEditor('${g.id}', '${sub.id}')" title="Wrzuć ten krok do Kalendarza i Matrycy">📅 Zaplanuj</button>` : '')}
+                    <button type="button" class="btn" style="padding:2px 6px; font-size:0.68rem;" onclick="App.deleteGoalSubtask('${g.id}', '${sub.id}')" title="Usuń podzadanie">✕</button>
+                  </div>
                 </div>
                 ${isSchedOpen ? `
                   <form class="goal-sub-inline-sched" onsubmit="event.preventDefault(); App.scheduleGoalSubtask('${g.id}', '${sub.id}', this.schedDate.value, this.schedQ.value);">
@@ -3600,17 +3599,30 @@ const App = {
             </div>
           `}
 
-          <form class="goal-subtask-form" style="margin-top:4px;" onsubmit="event.preventDefault(); App.addSubtaskToGoal('${g.id}', this);">
-            <input type="text" name="title" class="input-clean" placeholder="+ Dodaj podzadanie / krok..." required style="flex:1; min-width:140px; padding:6px 9px; font-size:0.78rem;">
-            <input type="date" name="date" class="input-clean" value="" style="width:auto; padding:5px 6px; font-size:0.73rem; font-weight:600;" title="Opcjonalnie: wybierz dzień, aby od razu wrzucić krok do Kalendarza i Matrycy">
-            <select name="q" class="input-clean" style="width:auto; padding:5px 6px; font-size:0.73rem; font-weight:700;" title="Ćwiartka Matrycy (gdy podano datę)">
-              <option value="2" selected>Q2</option>
-              <option value="1">Q1</option>
-              <option value="3">Q3</option>
-              <option value="4">Q4</option>
-            </select>
-            <button type="submit" class="btn btn-primary" style="padding:6px 11px; font-size:0.78rem;" title="Dodaj podzadanie">+</button>
+          <form class="goal-sub-add-form" onsubmit="event.preventDefault(); App.addSubtaskToGoal('${g.id}', this);">
+            <div class="goal-sub-add-main">
+              <input type="text" name="title" class="input-clean" placeholder="+ Dodaj podzadanie / krok..." required style="flex:1; min-width:0; padding:7px 10px; font-size:0.8rem;">
+              <button type="submit" class="btn btn-primary" style="padding:7px 14px; font-size:0.78rem; white-space:nowrap;" title="Dodaj podzadanie">+ Dodaj</button>
+            </div>
+            <div class="goal-sub-add-meta">
+              <span style="font-size:0.71rem; color:var(--text-dim); font-weight:600;">📅 Opcjonalnie zaplanuj dzień:</span>
+              <input type="date" name="date" class="input-clean" value="" style="width:auto; padding:4px 7px; font-size:0.73rem; font-weight:600;" title="Opcjonalnie: wybierz dzień, aby od razu wrzucić krok do Kalendarza i Matrycy">
+              <select name="q" class="input-clean" style="width:auto; padding:4px 6px; font-size:0.73rem; font-weight:700;" title="Ćwiartka Matrycy (gdy podano datę)">
+                <option value="2" selected>💎 Q2</option>
+                <option value="1">🔥 Q1</option>
+                <option value="3">⚡ Q3</option>
+                <option value="4">🗑️ Q4</option>
+              </select>
+            </div>
           </form>
+        </div>
+
+        <!-- Stopka karty: przełącznik kolejki + ukończenie celu -->
+        <div class="covey-goal-footer">
+          <button type="button" class="btn" style="padding:5px 11px; font-size:0.74rem;" onclick="App.toggleGoalStatus('${g.id}')" title="${isQueued ? 'Przenieś do Aktywnych teraz' : 'Odłóż spokojnie do kolejki na później'}">
+            ${isQueued ? '🔥 Aktywuj teraz' : '⏸️ Przenieś do kolejki'}
+          </button>
+          <button type="button" class="btn" style="padding:5px 12px; font-size:0.74rem; color:var(--emerald); border-color:var(--emerald-border); background:var(--emerald-light); font-weight:700;" onclick="App.archiveQuarterlyGoal('${g.id}')" title="Oznacz cel jako ukończony i przenieś do Archiwum">✓ Zakończ cel</button>
         </div>
       </div>
     `;
