@@ -985,8 +985,8 @@ test('Książki: import 34 książek z liczbą stron (9247 str.), ręczne dodawa
   assert.strictEqual(ctx.Store.state.books.some(b => b.id === 'bk_hist_01'), false, 'Usunięta książka nie może wrócić');
 });
 
-// 24. Kompas Celów Coveya: migracja starych celów + pełnoekranowe kreatory kwartału i tygodnia
-test('Kompas Celów Coveya: migracja starych celów, kreator kwartału i kreator tygodnia + Store.merge', () => {
+// 24. Cele Główne z podzadaniami + Rewizja Celów + Plan Tygodnia + dwukierunkowa synchronizacja (v21.2)
+test('Cele Główne z podzadaniami, Aktywne vs Kolejka, Rewizja Celów i Plan Tygodnia + Store.merge', () => {
   const ctx = createSandbox();
   const raw = ctx.Seed.build();
   delete raw._isSeedOnly;
@@ -1001,62 +1001,80 @@ test('Kompas Celów Coveya: migracja starych celów, kreator kwartału i kreator
   ctx.Store.state = norm;
   ctx.Store.rebaseline();
 
-  // Migracja starych wpisów do quarterlyGoals i weeklyRocks bez wymuszania pozostałych 3 ról
+  // Migracja starych wpisów do quarterlyGoals (status active, subtasks)
   assert.strictEqual(norm.quarterlyGoals.length, 1);
   assert.strictEqual(norm.quarterlyGoals[0].title, 'Napisać i złożyć licencjat');
-  assert.strictEqual(norm.quarterlyGoals[0].criteria, 'Obrona gotowa');
-  assert.strictEqual(norm.weeklyRocks.length, 1);
-  assert.strictEqual(norm.weeklyRocks[0].title, 'Rozdział 1 licencjatu');
+  assert.strictEqual(norm.quarterlyGoals[0].status, 'active');
 
-  // Kreator kwartalny: pigułki inspiracji + 2 cele (Mieszkanie + Licencjat, bez celu firmowego!)
+  // Rewizja Celów (openQuarterlyWizard): dodanie celu aktywnego (Mieszkanie) i celu w kolejce (Firma)
   ctx.App.openQuarterlyWizard();
   assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('ritual-overlay'));
   ctx.App.addQuarterlyBrainChip(0);
-  assert.ok(ctx.App._qWiz.brainDump.includes('Mieszkanie / dom'));
+  assert.ok(ctx.App._qWiz.brainDump.includes('Mieszkanie / remont'));
   ctx.App.stepQuarterlyWizard(1); // Krok 2 (Kompas 4 Ról)
   assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('trybie utrzymania'));
-  ctx.App.stepQuarterlyWizard(1); // Krok 3 (1-3 cele kwartalne)
-  ctx.App._qWiz.drafts.push({ id: null, title: 'Odebrać mieszkanie bez usterek', roleId: 'r3', criteria: 'Klucze w ręku', progress: 0 });
+  ctx.App.stepQuarterlyWizard(1); // Krok 3 (Aktywne vs W kolejce)
+  ctx.App._qWiz.drafts.push({ id: null, title: 'Odbiór i remont mieszkania', roleId: 'r3', status: 'active', horizonLabel: 'do czerwca', criteria: 'Klucze w ręku', progress: 0 });
+  ctx.App._qWiz.drafts.push({ id: null, title: 'Rozwój firmy', roleId: 'r4', status: 'queued', horizonLabel: 'jesień', criteria: 'Nowa oferta', progress: 0 });
   ctx.App.stepQuarterlyWizard(1); // Krok 4 (Podsumowanie)
-  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Odebrać mieszkanie bez usterek'));
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Odbiór i remont mieszkania'));
   ctx.App.finishQuarterlyWizard(false);
 
-  assert.strictEqual(ctx.Store.state.quarterlyGoals.length, 2, 'Powinny zapisać się 2 cele kwartalne');
-  const flatGoal = ctx.Store.state.quarterlyGoals.find(g => g.title === 'Odebrać mieszkanie bez usterek');
-  assert.ok(flatGoal && flatGoal.roleId === 'r3');
+  assert.strictEqual(ctx.Store.state.quarterlyGoals.length, 3);
+  const flatGoal = ctx.Store.state.quarterlyGoals.find(g => g.title === 'Odbiór i remont mieszkania');
+  const firmGoal = ctx.Store.state.quarterlyGoals.find(g => g.title === 'Rozwój firmy');
+  assert.ok(flatGoal && flatGoal.status === 'active' && flatGoal.horizonLabel === 'do czerwca');
+  assert.ok(firmGoal && firmGoal.status === 'queued');
 
-  // Kreator tygodniowy: dodanie Wielkiego Kamienia podpiętego pod cel kwartalny + pierwszy krok na dziś
+  // Podzadanie 1: bez daty (backlog celu — nie zaśmieca Matrycy ani Kalendarza)
+  const subBacklog = ctx.App.addSubtaskToGoal(flatGoal.id, { title: 'Umówić inspektora na odbiór', date: '', q: 2 });
+  assert.ok(subBacklog && subBacklog.scheduledDate === '');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isGoalSubtask), false, 'Podzadanie bez daty nie powinno trafiać na Matrycę');
+
+  // Podzadanie 2: z dzisiejszą datą (od razu trafia na Matrycę Q2 i Kalendarz)
   const today = ctx.App.today();
+  const subDated = ctx.App.addSubtaskToGoal(flatGoal.id, { title: 'Wybrać płytki do łazienki', date: today, q: 2 });
+  assert.ok(subDated && subDated.taskId && subDated.remId);
+  assert.ok(ctx.Store.state.tasks.some(t => t.id === subDated.taskId && t.goalId === flatGoal.id && t.goalSubId === subDated.id));
+
+  // Plan Tygodnia (openWeeklyWizard): zaznacza krok z backlogu na dziś + dopisuje nowy krok bezpośrednio w kreatorze
   ctx.App.openWeeklyWizard();
-  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Odebrać mieszkanie bez usterek'));
-  ctx.App.stepWeeklyWizard(1); // Krok 2 (1-3 Wielkie Kamienie)
-  ctx.App.addWeeklyWizardDraft(flatGoal.id);
-  const newDraft = ctx.App._wWiz.drafts[ctx.App._wWiz.drafts.length - 1];
-  newDraft.title = 'Odbiór techniczny z inspektorem';
-  newDraft.firstStep = 'Spisać listę usterek po odbiorze';
-  newDraft.firstStepDate = today;
-  newDraft.firstStepQ = 2;
-  ctx.App.stepWeeklyWizard(1); // Krok 3 (Pierwszy krok)
-  ctx.App.stepWeeklyWizard(1); // Krok 4 (Podsumowanie)
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Odbiór i remont mieszkania'));
+  assert.ok(!ctx._elements.get('modalRoot').innerHTML.includes('Rozwój firmy'), 'Cele w kolejce nie powinny zaśmiecać Planu Tygodnia');
+  ctx.App.stepWeeklyWizard(1); // Krok 2 (wybór kroków)
+  ctx.App.toggleWeeklyWizardSubPick(flatGoal.id, subBacklog.id);
+  ctx.App._wWiz.newSteps[flatGoal.id].title = 'Spisać listę usterek';
+  ctx.App.stepWeeklyWizard(1); // Krok 3 (podsumowanie)
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Umówić inspektora na odbiór'));
   ctx.App.finishWeeklyWizard();
 
-  const savedRock = ctx.Store.state.weeklyRocks.find(r => r.title === 'Odbiór techniczny z inspektorem');
-  assert.ok(savedRock && savedRock.quarterlyGoalId === flatGoal.id, 'Kamień powinien być podpięty pod Cel Kwartalny');
-  const stepTask = ctx.Store.state.tasks.find(t => t.isGoalSubtask && t.rockId === savedRock.id);
-  assert.ok(stepTask && stepTask.q === 2 && stepTask.title === 'Spisać listę usterek po odbiorze', 'Pierwszy krok z kreatora powinien trafić do Matrycy Q2 i Kalendarza');
+  // Oba nowe kroki powinny teraz mieć swoje zadania w Matrycy Q2 (łącznie 3 kroki w celu)
+  assert.strictEqual(flatGoal.subtasks.length, 3);
+  const subBacklogTask = ctx.Store.state.tasks.find(t => t.goalId === flatGoal.id && t.goalSubId === subBacklog.id);
+  assert.ok(subBacklogTask && subBacklogTask.q === 2, 'Krok zaplanowany w Planie Tygodnia musi pojawić się na Matrycy Q2');
 
-  // Renderowanie nowego widoku Goals + brak przymusu w pozostałych rolach
+  // Dwukierunkowa synchronizacja: odhaczenie zadania z Matrycy automatycznie odhacza podzadanie w celu i liczy postęp!
+  ctx.App.doneTask(subBacklogTask.id);
+  assert.strictEqual(flatGoal.subtasks.find(s => s.id === subBacklog.id).done, true, 'Odhaczenie na Matrycy powinno odhaczyć krok w celu');
+  const stats = ctx.App.getGoalProgressStats(flatGoal);
+  assert.strictEqual(stats.done, 1);
+  assert.strictEqual(stats.total, 3);
+  assert.strictEqual(stats.pct, 33);
+
+  // Renderowanie nowego widoku Goals (Aktywne, Wielkie Kamienie na tydzień i Kolejka)
   ctx.App.renderGoals();
   const goalsHtml = ctx._elements.get('goalsTableContainer').innerHTML;
-  assert.ok(goalsHtml.includes('Cele Kwartalne') && goalsHtml.includes('Wielkie Kamienie Tygodnia'));
-  assert.ok(goalsHtml.includes('Odebrać mieszkanie bez usterek') && goalsHtml.includes('Odbiór techniczny z inspektorem'));
+  assert.ok(goalsHtml.includes('Aktywne Cele Główne') && goalsHtml.includes('Wielkie Kamienie na ten tydzień'));
+  assert.ok(goalsHtml.includes('Cele w kolejce') && goalsHtml.includes('Rozwój firmy'));
 
-  // Synchronizacja Store.merge zachowuje cele kwartalne i Wielkie Kamienie
+  // Synchronizacja Store.merge zachowuje cele główne, status i podzadania
   const other = ctx.Seed.build();
   delete other._isSeedOnly;
   const merged = ctx.Store.merge(ctx.Store.state, other);
-  assert.strictEqual(merged.quarterlyGoals.length, 2);
-  assert.strictEqual(merged.weeklyRocks.length, 2);
+  const mergedFlat = merged.quarterlyGoals.find(g => g.id === flatGoal.id);
+  assert.strictEqual(merged.quarterlyGoals.length, 3);
+  assert.strictEqual(mergedFlat.subtasks.length, 3);
+  assert.strictEqual(mergedFlat.subtasks.find(s => s.id === subBacklog.id).done, true);
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
