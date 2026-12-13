@@ -92,6 +92,8 @@ function createSandbox() {
       getElementById: (id) => {
         if (
           id.startsWith('goalSubtasksList_') ||
+          id.startsWith('rockSubtasksList_') ||
+          id === 'goalsTableContainer' ||
           id === 'rollingWeekGrid' ||
           id === 'rollingWorkWeekGrid' ||
           id === 'workCalGrid' ||
@@ -981,6 +983,81 @@ test('Książki: import 34 książek z liczbą stron (9247 str.), ręczne dodawa
   ctx.App.deleteBook('bk_hist_01');
   ctx.App.ensureImportedBooks();
   assert.strictEqual(ctx.Store.state.books.some(b => b.id === 'bk_hist_01'), false, 'Usunięta książka nie może wrócić');
+});
+
+// 24. Kompas Celów Coveya: migracja starych celów + pełnoekranowe kreatory kwartału i tygodnia
+test('Kompas Celów Coveya: migracja starych celów, kreator kwartału i kreator tygodnia + Store.merge', () => {
+  const ctx = createSandbox();
+  const raw = ctx.Seed.build();
+  delete raw._isSeedOnly;
+  raw.tasks = [];
+  raw.reminders = [];
+  raw.goals = {
+    2026: {
+      r2: { weekly: 'Rozdział 1 licencjatu', quarterly: 'Napisać i złożyć licencjat', weeklyNote: '15 stron', quarterlyNote: 'Obrona gotowa' }
+    }
+  };
+  const norm = ctx.Store.normalizeState(raw);
+  ctx.Store.state = norm;
+  ctx.Store.rebaseline();
+
+  // Migracja starych wpisów do quarterlyGoals i weeklyRocks bez wymuszania pozostałych 3 ról
+  assert.strictEqual(norm.quarterlyGoals.length, 1);
+  assert.strictEqual(norm.quarterlyGoals[0].title, 'Napisać i złożyć licencjat');
+  assert.strictEqual(norm.quarterlyGoals[0].criteria, 'Obrona gotowa');
+  assert.strictEqual(norm.weeklyRocks.length, 1);
+  assert.strictEqual(norm.weeklyRocks[0].title, 'Rozdział 1 licencjatu');
+
+  // Kreator kwartalny: pigułki inspiracji + 2 cele (Mieszkanie + Licencjat, bez celu firmowego!)
+  ctx.App.openQuarterlyWizard();
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('ritual-overlay'));
+  ctx.App.addQuarterlyBrainChip(0);
+  assert.ok(ctx.App._qWiz.brainDump.includes('Mieszkanie / dom'));
+  ctx.App.stepQuarterlyWizard(1); // Krok 2 (Kompas 4 Ról)
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('trybie utrzymania'));
+  ctx.App.stepQuarterlyWizard(1); // Krok 3 (1-3 cele kwartalne)
+  ctx.App._qWiz.drafts.push({ id: null, title: 'Odebrać mieszkanie bez usterek', roleId: 'r3', criteria: 'Klucze w ręku', progress: 0 });
+  ctx.App.stepQuarterlyWizard(1); // Krok 4 (Podsumowanie)
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Odebrać mieszkanie bez usterek'));
+  ctx.App.finishQuarterlyWizard(false);
+
+  assert.strictEqual(ctx.Store.state.quarterlyGoals.length, 2, 'Powinny zapisać się 2 cele kwartalne');
+  const flatGoal = ctx.Store.state.quarterlyGoals.find(g => g.title === 'Odebrać mieszkanie bez usterek');
+  assert.ok(flatGoal && flatGoal.roleId === 'r3');
+
+  // Kreator tygodniowy: dodanie Wielkiego Kamienia podpiętego pod cel kwartalny + pierwszy krok na dziś
+  const today = ctx.App.today();
+  ctx.App.openWeeklyWizard();
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Odebrać mieszkanie bez usterek'));
+  ctx.App.stepWeeklyWizard(1); // Krok 2 (1-3 Wielkie Kamienie)
+  ctx.App.addWeeklyWizardDraft(flatGoal.id);
+  const newDraft = ctx.App._wWiz.drafts[ctx.App._wWiz.drafts.length - 1];
+  newDraft.title = 'Odbiór techniczny z inspektorem';
+  newDraft.firstStep = 'Spisać listę usterek po odbiorze';
+  newDraft.firstStepDate = today;
+  newDraft.firstStepQ = 2;
+  ctx.App.stepWeeklyWizard(1); // Krok 3 (Pierwszy krok)
+  ctx.App.stepWeeklyWizard(1); // Krok 4 (Podsumowanie)
+  ctx.App.finishWeeklyWizard();
+
+  const savedRock = ctx.Store.state.weeklyRocks.find(r => r.title === 'Odbiór techniczny z inspektorem');
+  assert.ok(savedRock && savedRock.quarterlyGoalId === flatGoal.id, 'Kamień powinien być podpięty pod Cel Kwartalny');
+  const stepTask = ctx.Store.state.tasks.find(t => t.isGoalSubtask && t.rockId === savedRock.id);
+  assert.ok(stepTask && stepTask.q === 2 && stepTask.title === 'Spisać listę usterek po odbiorze', 'Pierwszy krok z kreatora powinien trafić do Matrycy Q2 i Kalendarza');
+
+  // Renderowanie nowego widoku Goals + brak przymusu w pozostałych rolach
+  ctx.App.renderGoals();
+  const goalsHtml = ctx._elements.get('goalsTableContainer').innerHTML;
+  assert.ok(goalsHtml.includes('Cele Kwartalne') && goalsHtml.includes('Wielkie Kamienie Tygodnia'));
+  assert.ok(goalsHtml.includes('Odebrać mieszkanie bez usterek') && goalsHtml.includes('Odbiór techniczny z inspektorem'));
+
+  // Synchronizacja Store.merge zachowuje cele kwartalne i Wielkie Kamienie
+  const other = ctx.Seed.build();
+  delete other._isSeedOnly;
+  const merged = ctx.Store.merge(ctx.Store.state, other);
+  assert.strictEqual(merged.quarterlyGoals.length, 2);
+  assert.strictEqual(merged.weeklyRocks.length, 2);
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

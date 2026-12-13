@@ -108,6 +108,8 @@ const Seed = {
         { id: 'q2', text: 'Nie jestem produktem okoliczności, jestem produktem moich decyzji. — S. Covey', createdAt: 1, updatedAt: 1 }
       ],
       archive: [],
+      quarterlyGoals: [],
+      weeklyRocks: [],
       goalsArchive: [],
       fieldStamps: {},
       deleted: {},

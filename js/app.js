@@ -2773,65 +2773,1242 @@ const App = {
     });
   },
 
-  renderGoals(forceRebuild = false) {
-    const y = Store.state.year;
+  /* ---- KOMPAS CELÓW COVEYA (CELE KWARTALNE + WIELKIE KAMIENTIE + KREATORY REFLEKSJI) ---- */
+  renderGoalSubtaskItemHtml(item) {
+    const isEditing = this.editingGoalSubtaskKey === `${item.kind}:${item.id}`;
+    if (isEditing) {
+      return `
+        <form class="goal-edit-box" onsubmit="event.preventDefault(); App.saveEditGoalSubtask('${item.kind}','${item.id}');">
+          <input type="text" id="subEditTitle_${item.kind}_${item.id}" class="input-clean" style="font-weight:700; font-size:0.78rem; padding:5px 8px;" value="${this.esc(item.title)}" required onkeydown="if(event.key==='Escape') App.cancelEditGoalSubtask()">
+          <textarea id="subEditNote_${item.kind}_${item.id}" class="input-clean" rows="2" style="resize:vertical; font-size:0.74rem; color:var(--text-muted);" placeholder="Notatka pod podzadaniem (opcjonalnie)...">${this.esc(item.note || '')}</textarea>
+          <div style="display:flex; gap:6px; justify-content:flex-end;">
+            <button type="button" class="btn" style="padding:3px 9px; font-size:0.72rem;" onclick="App.cancelEditGoalSubtask()">Anuluj</button>
+            <button type="submit" class="btn btn-primary" style="padding:3px 10px; font-size:0.72rem;">✓ Zapisz</button>
+          </div>
+        </form>
+      `;
+    }
+    return `
+      <div class="goal-subtask-row task-row-macos task-row-editable" ondblclick="if(!App._isInteractiveTarget(event)) App.startEditGoalSubtask('${item.kind}','${item.id}')">
+        <div style="display:flex; align-items:flex-start; gap:6px; flex:1; min-width:0;">
+          <button type="button" class="check-circle" style="width:15px; height:15px; margin-top:2px;" onclick="${item.kind === 'task' ? `App.doneTask('${item.id}')` : `App.doneGoalSubtaskReminder('${item.id}')`}" title="Odhacz krok jako wykonany (trafi do Archiwum)">✓</button>
+          <div class="task-main-col">
+            <div class="task-title-line">
+              <span class="task-editable-title" style="font-size:0.78rem; font-weight:600; word-break:break-word;" title="Kliknij dwukrotnie, aby edytować">${this.esc(item.title)}</span>
+              <span style="font-size:0.66rem; font-weight:700; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px;" title="${item.kind === 'reminder' ? 'Zaplanowane w Kalendarzu na ' + item.date : 'Aktywne zadanie'}">${item.kind === 'reminder' ? '🗓️' : '📅'} ${this.esc(item.date.slice(5))}</span>
+              ${item.delay > 0 ? `<span style="font-size:0.65rem; font-weight:800; color:var(--crimson); background:var(--crimson-light); padding:1px 6px; border-radius:999px;">⏳ ${item.delay}d</span>` : ''}
+            </div>
+            ${item.note.trim()
+              ? `<div class="task-note-text" onclick="App.startEditGoalSubtask('${item.kind}','${item.id}')" title="Kliknij, aby edytować notatkę">${this.esc(item.note)}</div>`
+              : `<div class="task-note-add-hint" onclick="App.startEditGoalSubtask('${item.kind}','${item.id}')">+ Dodaj notatkę...</div>`}
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+          <span class="q-tag q${item.q}" style="font-size:0.62rem; padding:1px 5px; cursor:pointer;" onclick="${item.kind === 'task' ? `App.cycleQ('${item.id}')` : `App.cycleReminderQ('${item.id}')`}" title="Kliknij, aby zmienić ćwiartkę">Q${item.q}</span>
+          <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="App.startEditGoalSubtask('${item.kind}','${item.id}')" title="Edytuj krok i notatkę">✏️</button>
+          <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="App.openRescheduleModal('${item.id}', '${item.kind}')" title="Zmień dzień realizacji">📅</button>
+          <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="${item.kind === 'task' ? `App.deleteActiveTask('${item.id}')` : `App.deleteGoalSubtaskReminder('${item.id}')`}" title="Usuń krok">✕</button>
+        </div>
+      </div>
+    `;
+  },
+
+  getGoalSubtasksMerged() {
+    const today = this.today();
+    const activeTasks = (Store.state.tasks || []).filter(t => t && t.isGoalSubtask);
+    const activeTaskIds = new Set(activeTasks.map(t => t.id));
+    const activeRemIds = new Set(activeTasks.map(t => t.remId).filter(Boolean));
+
+    const activeSubs = activeTasks.map(t => ({
+      kind: 'task',
+      id: t.id,
+      roleId: t.roleId,
+      rockId: t.rockId || '',
+      title: t.title,
+      note: t.note || '',
+      date: t.scheduledDate || today,
+      q: t.q || 2,
+      delay: Math.max(0, D.diff(today, t.scheduledDate || today))
+    }));
+
+    const plannedSubs = (Store.state.reminders || [])
+      .filter(rem =>
+        rem &&
+        rem.isGoalSubtask &&
+        !rem.done &&
+        !(rem.activatedTaskId && activeTaskIds.has(rem.activatedTaskId)) &&
+        !activeRemIds.has(rem.id)
+      )
+      .map(rem => ({
+        kind: 'reminder',
+        id: rem.id,
+        roleId: rem.roleId,
+        rockId: rem.rockId || '',
+        title: rem.title,
+        note: rem.note || '',
+        date: rem.date || today,
+        q: rem.q || 2,
+        delay: 0
+      }));
+
+    return [...activeSubs, ...plannedSubs].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  },
+
+  _clearMigratedLegacyGoalIfNeeded(id, horizon, yr) {
+    const prefix = horizon === 'quarterly' ? 'qg_mig_' : 'wr_mig_';
+    if (!String(id || '').startsWith(prefix)) return;
+    const rest = String(id).slice(prefix.length);
+    const parts = rest.split('_');
+    const yrNum = parseInt(parts[0], 10) || yr;
+    const roleId = parts.slice(1).join('_');
+    if (Store.state.goals?.[yrNum]?.[roleId]) {
+      Store.state.goals[yrNum][roleId][horizon] = '';
+      Store.state.goals[yrNum][roleId][horizon + 'Note'] = '';
+      if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
+      const now = Date.now();
+      Store.state.fieldStamps[`goal:${yrNum}:${roleId}:${horizon}`] = now;
+      Store.state.fieldStamps[`goal:${yrNum}:${roleId}:${horizon}Note`] = now;
+    }
+  },
+
+  addOrUpdateQuarterlyGoal(goalId, data) {
+    if (!Array.isArray(Store.state.quarterlyGoals)) Store.state.quarterlyGoals = [];
+    const title = String(data?.title || '').trim();
+    if (!title) return null;
+    const y = Store.state.year || 2026;
+    const curQ = Math.floor(new Date().getMonth() / 3) + 1;
+    const roleId = (data?.roleId && (Store.state.roles || []).some(r => r.id === data.roleId))
+      ? data.roleId
+      : (Store.state.roles[0]?.id || 'r1');
+    const quarter = Math.min(4, Math.max(1, parseInt(data?.quarter, 10) || curQ));
+    const criteria = String(data?.criteria || '').trim();
+    const progress = Math.min(100, Math.max(0, parseInt(data?.progress, 10) || 0));
+    const now = Date.now();
+
+    let target = goalId ? Store.state.quarterlyGoals.find(g => g && g.id === goalId) : null;
+    if (target) {
+      target.title = title;
+      target.roleId = roleId;
+      target.quarter = quarter;
+      target.criteria = criteria;
+      target.progress = progress;
+      target.updatedAt = now;
+    } else {
+      target = {
+        id: 'qg_' + now + '_' + Math.random().toString(36).slice(2, 6),
+        title,
+        roleId,
+        quarter,
+        year: parseInt(data?.year, 10) || y,
+        criteria,
+        progress,
+        createdAt: now,
+        updatedAt: now
+      };
+      Store.state.quarterlyGoals.push(target);
+    }
+    return target;
+  },
+
+  openQuarterlyGoalModal(goalId = null) {
+    const root = document.getElementById('modalRoot');
+    if (!root) return;
+    const curQ = Math.floor(new Date().getMonth() / 3) + 1;
+    const existing = goalId ? (Store.state.quarterlyGoals || []).find(g => g && g.id === goalId) : null;
+    const selRole = existing ? existing.roleId : (Store.state.roles[0]?.id || 'r1');
+    const selQ = existing ? existing.quarter : curQ;
+
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
+        <div class="modal" style="max-width:500px;">
+          <div class="modal-header">
+            <h3 style="font-size:1.06rem; font-weight:800;">${existing ? '✏️ Edytuj cel kwartalny' : '🧭 Nowy Cel Kwartalny'}</h3>
+            <button type="button" class="btn" onclick="App.closeModal()">✕</button>
+          </div>
+          <form onsubmit="event.preventDefault(); App.saveQuarterlyGoalModal(${existing ? `'${existing.id}'` : 'null'}, this);" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🎯 Co chcesz doprowadzić do końca w tym kwartale?</label>
+              <input type="text" name="title" class="input-clean" style="font-weight:700;" value="${this.esc(existing ? existing.title : '')}" placeholder="np. Odebrać mieszkanie i załatwić formalności, Napisać pracę licencjacką..." required autofocus>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div>
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🧭 Obszar / Rola:</label>
+                <select name="roleId" class="input-clean" style="font-weight:600;">
+                  ${(Store.state.roles || []).map(r => `<option value="${r.id}" ${selRole === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📆 Kwartał:</label>
+                <select name="quarter" class="input-clean" style="font-weight:700;">
+                  ${[1, 2, 3, 4].map(q => `<option value="${q}" ${selQ === q ? 'selected' : ''}>Kwartał Q${q}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🏁 Po czym dokładnie poznam, że cel jest osiągnięty?</label>
+              <textarea name="criteria" class="input-clean" rows="2" style="resize:vertical; font-size:0.8rem;" placeholder="np. Klucze w ręku, podpisany protokół odbioru / Praca wysłana do promotora...">${this.esc(existing ? existing.criteria : '')}</textarea>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
+              <button type="submit" class="btn btn-primary">✓ Zapisz cel kwartalny</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  saveQuarterlyGoalModal(goalId, form) {
+    if (!form) return;
+    const saved = this.addOrUpdateQuarterlyGoal(goalId, {
+      title: form.title?.value,
+      roleId: form.roleId?.value,
+      quarter: form.quarter?.value,
+      criteria: form.criteria?.value,
+      progress: goalId ? (Store.state.quarterlyGoals || []).find(g => g.id === goalId)?.progress : 0
+    });
+    if (!saved) return;
+    this.save();
+    this.closeModal();
+    this.renderGoals(true);
+    this.renderPlan();
+  },
+
+  stepQuarterlyGoalProgress(goalId, delta) {
+    const g = (Store.state.quarterlyGoals || []).find(x => x && x.id === goalId);
+    if (!g) return;
+    g.progress = Math.min(100, Math.max(0, (Number(g.progress) || 0) + delta));
+    g.updatedAt = Date.now();
+    this.save();
+    this.renderGoals(true);
+    this.renderPlan();
+  },
+
+  archiveQuarterlyGoal(goalId) {
+    const idx = (Store.state.quarterlyGoals || []).findIndex(x => x && x.id === goalId);
+    if (idx < 0) return;
+    const [g] = Store.state.quarterlyGoals.splice(idx, 1);
+    if (!Store.state.deleted) Store.state.deleted = {};
+    Store.state.deleted['quarterlyGoals:' + g.id] = Math.max(Date.now(), (g.updatedAt || g.createdAt || 0) + 1);
+    this._clearMigratedLegacyGoalIfNeeded(g.id, 'quarterly', g.year || Store.state.year);
+
+    if (!Array.isArray(Store.state.goalsArchive)) Store.state.goalsArchive = [];
+    const now = new Date();
+    const stamp = `${this.today()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    Store.state.goalsArchive.unshift({
+      id: 'ga_' + Date.now(),
+      title: g.title,
+      note: g.criteria || '',
+      roleId: g.roleId,
+      horizon: 'quarterly',
+      quarter: g.quarter || 1,
+      periodLabel: `Kwartał Q${g.quarter || 1} (${g.year || Store.state.year})`,
+      doneAt: stamp,
+      year: g.year || Store.state.year,
+      createdAt: Date.now()
+    });
+
+    this.save();
+    this.renderGoals(true);
+    this.renderPlan();
+  },
+
+  deleteQuarterlyGoal(goalId) {
+    const g = (Store.state.quarterlyGoals || []).find(x => x && x.id === goalId);
+    if (!g) return;
+    if (!confirm(`Czy na pewno chcesz usunąć cel kwartalny „${g.title}”?`)) return;
+    if (!Store.state.deleted) Store.state.deleted = {};
+    Store.state.deleted['quarterlyGoals:' + g.id] = Math.max(Date.now(), (g.updatedAt || g.createdAt || 0) + 1);
+    Store.state.quarterlyGoals = (Store.state.quarterlyGoals || []).filter(x => x && x.id !== goalId);
+    (Store.state.weeklyRocks || []).forEach(r => {
+      if (r && r.quarterlyGoalId === goalId) r.quarterlyGoalId = '';
+    });
+    this._clearMigratedLegacyGoalIfNeeded(goalId, 'quarterly', g.year || Store.state.year);
+    this.save();
+    this.renderGoals(true);
+    this.renderPlan();
+  },
+
+  addOrUpdateWeeklyRock(rockId, data) {
+    if (!Array.isArray(Store.state.weeklyRocks)) Store.state.weeklyRocks = [];
+    const title = String(data?.title || '').trim();
+    if (!title) return null;
+    const y = Store.state.year || 2026;
+    const qGoalId = String(data?.quarterlyGoalId || '');
+    const linkedQGoal = qGoalId ? (Store.state.quarterlyGoals || []).find(g => g && g.id === qGoalId) : null;
+    const fallbackRole = linkedQGoal ? linkedQGoal.roleId : (Store.state.roles[0]?.id || 'r1');
+    const roleId = (data?.roleId && (Store.state.roles || []).some(r => r.id === data.roleId))
+      ? data.roleId
+      : fallbackRole;
+    const note = String(data?.note || '').trim();
+    const now = Date.now();
+
+    let target = rockId ? Store.state.weeklyRocks.find(r => r && r.id === rockId) : null;
+    if (target) {
+      target.title = title;
+      target.roleId = roleId;
+      target.quarterlyGoalId = linkedQGoal ? linkedQGoal.id : qGoalId;
+      target.note = note;
+      target.updatedAt = now;
+    } else {
+      target = {
+        id: 'wr_' + now + '_' + Math.random().toString(36).slice(2, 6),
+        title,
+        roleId,
+        quarterlyGoalId: linkedQGoal ? linkedQGoal.id : qGoalId,
+        note,
+        year: parseInt(data?.year, 10) || y,
+        createdAt: now,
+        updatedAt: now
+      };
+      Store.state.weeklyRocks.push(target);
+    }
+    return target;
+  },
+
+  openWeeklyRockModal(rockId = null, preselectQGoalId = '') {
+    const root = document.getElementById('modalRoot');
+    if (!root) return;
+    const y = Store.state.year || 2026;
+    const qGoals = (Store.state.quarterlyGoals || []).filter(g => (g.year || y) === y);
+    const existing = rockId ? (Store.state.weeklyRocks || []).find(r => r && r.id === rockId) : null;
+    const selQGoal = existing ? (existing.quarterlyGoalId || '') : (preselectQGoalId || '');
+    const linkedQGoal = selQGoal ? qGoals.find(g => g.id === selQGoal) : null;
+    const selRole = existing ? existing.roleId : (linkedQGoal ? linkedQGoal.roleId : (Store.state.roles[0]?.id || 'r1'));
+
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
+        <div class="modal" style="max-width:500px;">
+          <div class="modal-header">
+            <h3 style="font-size:1.06rem; font-weight:800;">${existing ? '✏️ Edytuj Wielki Kamień tygodnia' : '🪨 Nowy Wielki Kamień na ten tydzień'}</h3>
+            <button type="button" class="btn" onclick="App.closeModal()">✕</button>
+          </div>
+          <form onsubmit="event.preventDefault(); App.saveWeeklyRockModal(${existing ? `'${existing.id}'` : 'null'}, this);" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🪨 Najważniejszy priorytet do dowiezienia w tym tygodniu:</label>
+              <input type="text" name="title" class="input-clean" style="font-weight:700;" value="${this.esc(existing ? existing.title : '')}" placeholder="np. Napisać 1. rozdział pracy licencjackiej, Przygotować listę usterek przed odbiorem..." required autofocus>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div>
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🧭 Rola / Filar:</label>
+                <select name="roleId" class="input-clean" style="font-weight:600;">
+                  ${(Store.state.roles || []).map(r => `<option value="${r.id}" ${selRole === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">🔗 Wspiera Cel Kwartalny:</label>
+                <select name="quarterlyGoalId" class="input-clean" style="font-weight:600;">
+                  <option value="">— Osobny priorytet tygodnia —</option>
+                  ${qGoals.map(g => `<option value="${g.id}" ${selQGoal === g.id ? 'selected' : ''}>Q${g.quarter}: ${this.esc(g.title)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">📝 Notatka / efekt końcowy (opcjonalnie):</label>
+              <textarea name="note" class="input-clean" rows="2" style="resize:vertical; font-size:0.8rem;" placeholder="Po czym poznam w niedzielę, że ten Wielki Kamień jest zrobiony?">${this.esc(existing ? existing.note : '')}</textarea>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button type="button" class="btn" onclick="App.closeModal()">Anuluj</button>
+              <button type="submit" class="btn btn-primary">✓ Zapisz Kamień</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  saveWeeklyRockModal(rockId, form) {
+    if (!form) return;
+    const saved = this.addOrUpdateWeeklyRock(rockId, {
+      title: form.title?.value,
+      roleId: form.roleId?.value,
+      quarterlyGoalId: form.quarterlyGoalId?.value,
+      note: form.note?.value
+    });
+    if (!saved) return;
+    this.save();
+    this.closeModal();
+    this.renderGoals(true);
+    this.renderPlan();
+  },
+
+  archiveWeeklyRock(rockId) {
+    const idx = (Store.state.weeklyRocks || []).findIndex(r => r && r.id === rockId);
+    if (idx < 0) return;
+    const [rk] = Store.state.weeklyRocks.splice(idx, 1);
+    if (!Store.state.deleted) Store.state.deleted = {};
+    Store.state.deleted['weeklyRocks:' + rk.id] = Math.max(Date.now(), (rk.updatedAt || rk.createdAt || 0) + 1);
+    this._clearMigratedLegacyGoalIfNeeded(rk.id, 'weekly', rk.year || Store.state.year);
+
+    if (!Array.isArray(Store.state.goalsArchive)) Store.state.goalsArchive = [];
+    const now = new Date();
+    const stamp = `${this.today()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    Store.state.goalsArchive.unshift({
+      id: 'ga_' + Date.now(),
+      title: rk.title,
+      note: rk.note || '',
+      roleId: rk.roleId,
+      horizon: 'weekly',
+      quarterlyGoalId: rk.quarterlyGoalId || '',
+      periodLabel: `Wielki Kamień (${this.today()})`,
+      doneAt: stamp,
+      year: rk.year || Store.state.year,
+      createdAt: Date.now()
+    });
+
+    this.save();
+    this.renderGoals(true);
+    this.renderPlan();
+  },
+
+  deleteWeeklyRock(rockId) {
+    const rk = (Store.state.weeklyRocks || []).find(r => r && r.id === rockId);
+    if (!rk) return;
+    if (!confirm(`Czy na pewno chcesz usunąć Wielki Kamień „${rk.title}”?`)) return;
+    if (!Store.state.deleted) Store.state.deleted = {};
+    Store.state.deleted['weeklyRocks:' + rk.id] = Math.max(Date.now(), (rk.updatedAt || rk.createdAt || 0) + 1);
+    Store.state.weeklyRocks = (Store.state.weeklyRocks || []).filter(r => r && r.id !== rockId);
+    this._clearMigratedLegacyGoalIfNeeded(rockId, 'weekly', rk.year || Store.state.year);
+    this.save();
+    this.renderGoals(true);
+    this.renderPlan();
+  },
+
+  addRockSubtask(rockId, form) {
+    const rk = (Store.state.weeklyRocks || []).find(r => r && r.id === rockId);
+    const roleId = rk ? rk.roleId : (Store.state.roles[0]?.id || 'r1');
+    this.addGoalSubtask(roleId, form, rockId);
+  },
+
+  renderGoals() {
+    const y = Store.state.year || 2026;
     const curQ = Math.floor(new Date().getMonth() / 3) + 1;
     const el = document.getElementById('goalsTableContainer');
     if (!el) return;
 
-    const existingTable = document.getElementById('goalsInputsTable');
-    if (!forceRebuild && existingTable && this._renderedGoalsYear === y) {
-      if (!this.editingGoalKey) this.renderGoalFields();
-      if (!this.editingGoalSubtaskKey) this.renderGoalSubtasks();
-      this.renderGoalsArchive();
-      return;
-    }
-
-    this._renderedGoalsYear = y;
     const today = this.today();
+    const roles = Store.state.roles || [];
+    const qGoals = (Store.state.quarterlyGoals || [])
+      .filter(g => g && (g.year || y) === y)
+      .sort((a, b) => (a.quarter - b.quarter) || (a.createdAt - b.createdAt));
+    const rocks = (Store.state.weeklyRocks || [])
+      .filter(r => r && (r.year || y) === y)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+    const rockCountsByRole = {};
+    const qCountsByRole = {};
+    roles.forEach(r => { rockCountsByRole[r.id] = 0; qCountsByRole[r.id] = 0; });
+    rocks.forEach(rk => { if (rockCountsByRole[rk.roleId] !== undefined) rockCountsByRole[rk.roleId]++; });
+    qGoals.forEach(qg => { if (qCountsByRole[qg.roleId] !== undefined) qCountsByRole[qg.roleId]++; });
+
+    const allSubs = this.getGoalSubtasksMerged();
+    const rockIdsSet = new Set(rocks.map(rk => rk.id));
+    const looseSubsCount = allSubs.filter(it => !it.rockId || !rockIdsSet.has(it.rockId)).length;
 
     el.innerHTML = `
-      <table class="clean-table" id="goalsInputsTable">
-        <thead>
-          <tr>
-            <th style="width:16%;">Rola (Noga Stołu)</th>
-            <th style="width:45%;">⚡ Cel Tygodniowy & Podzadania (trwały cel — zmiana przez ✏️ Edytuj)</th>
-            <th style="width:39%;">📊 Cel Kwartalny Q${curQ} (${y}) — mierzalny wynik SMART</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${Store.state.roles.map(r => `
-            <tr>
-              <td style="vertical-align:top;"><strong>${r.emoji} ${this.esc(r.name)}</strong></td>
-              <td style="vertical-align:top;">
-                <div id="goalField_${r.id}_weekly"></div>
-                <div class="goal-subtasks-box">
-                  <div id="goalSubtasksList_${r.id}" class="goal-subtasks-list"></div>
-                  <form class="goal-subtask-form" onsubmit="event.preventDefault(); App.addGoalSubtask('${r.id}', this);">
-                    <input type="text" name="title" class="input-clean" placeholder="+ Podzadanie do celu..." required style="flex:1; min-width:120px; padding:5px 8px; font-size:0.75rem;">
-                    <input type="date" name="date" class="input-clean" value="${today}" required style="width:auto; padding:4px 6px; font-size:0.73rem; font-weight:600;" title="Zaplanuj dzień realizacji">
-                    <select name="q" class="input-clean" style="width:auto; padding:4px 5px; font-size:0.73rem; font-weight:700;" title="Ćwiartka Matrycy">
-                      <option value="2" selected>Q2</option>
-                      <option value="1">Q1</option>
-                      <option value="3">Q3</option>
-                      <option value="4">Q4</option>
-                    </select>
-                    <button type="submit" class="btn btn-primary" style="padding:5px 9px; font-size:0.75rem;" title="Dodaj podzadanie (pojawi się w Roli, Matrycy i Kalendarzu)">+</button>
-                  </form>
+      <!-- ⚖️ PASEK RÓWNOWAGI RÓL (INFORMACYJNY — BEZ PRZYMUSU) -->
+      <div class="covey-balance-bar">
+        <div class="covey-balance-pills">
+          ${roles.map(r => {
+            const wc = rockCountsByRole[r.id] || 0;
+            const qc = qCountsByRole[r.id] || 0;
+            const hasAny = wc > 0 || qc > 0;
+            return `
+              <span class="covey-balance-pill ${hasAny ? 'is-active' : 'is-calm'}" title="${hasAny ? `Kwartał: ${qc}, Tydzień: ${wc}` : 'Spokojne utrzymanie kursu (brak wymuszonego celu)'}">
+                <span>${r.emoji} ${this.esc(r.name)}</span>
+                <strong style="margin-left:3px;">${wc}</strong>
+                <span style="opacity:0.65; font-weight:600; font-size:0.68rem;">${qc > 0 ? `(Q:${qc})` : '· utrzymanie'}</span>
+              </span>
+            `;
+          }).join('')}
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-dim);">
+          ⚖️ Kompas równowagi — brak celu w roli to świadoma zgoda na utrzymanie kursu.
+        </div>
+      </div>
+
+      <!-- SEKCJA 1: CELE KWARTALNE (DRABINA POD DOBRĄ ŚCIANĄ) -->
+      <div style="margin-bottom:24px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:1rem; font-weight:800; display:flex; align-items:center; gap:7px;">
+              <span>🧭 Cele Kwartalne — 90 dni (${qGoals.length})</span>
+            </h3>
+            <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+              Najlepiej 2–3 najważniejsze cele, które realnie zmienią Twój kwartał Q${curQ} (bez wpisów na siłę w każdej roli).
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn" onclick="App.openQuarterlyGoalModal(null)">+ Dodaj cel ręcznie</button>
+          </div>
+        </div>
+
+        ${qGoals.length ? `
+          <div class="covey-goals-grid">
+            ${qGoals.map(g => {
+              const r = roles.find(x => x.id === g.roleId) || roles[0];
+              const linkedRocks = rocks.filter(rk => rk.quarterlyGoalId === g.id);
+              const pct = Math.min(100, Math.max(0, Number(g.progress) || 0));
+              return `
+                <div class="covey-goal-card">
+                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <span class="task-role-pill" style="cursor:default;">${r ? `${r.emoji} ${this.esc(r.name)}` : ''}</span>
+                      <span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:800;">Q${g.quarter}</span>
+                      ${linkedRocks.length ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:700;">🪨 ${linkedRocks.length} ${linkedRocks.length === 1 ? 'kamień' : 'kamienie'}</span>` : ''}
+                    </div>
+                    <div style="display:flex; gap:4px; flex-shrink:0;">
+                      <button type="button" class="btn" style="padding:3px 8px; font-size:0.71rem;" onclick="App.openQuarterlyGoalModal('${g.id}')" title="Edytuj cel">✏️</button>
+                      <button type="button" class="btn" style="padding:3px 8px; font-size:0.71rem; color:var(--emerald); border-color:var(--emerald-border); background:var(--emerald-light);" onclick="App.archiveQuarterlyGoal('${g.id}')" title="Oznacz cel kwartalny jako osiągnięty">✓ Zrobione</button>
+                      <button type="button" class="btn" style="padding:3px 7px; font-size:0.71rem;" onclick="App.deleteQuarterlyGoal('${g.id}')" title="Usuń cel">✕</button>
+                    </div>
+                  </div>
+
+                  <div style="font-size:0.96rem; font-weight:800; color:var(--text-main); line-height:1.35;">${this.esc(g.title)}</div>
+
+                  ${g.criteria ? `
+                    <div style="font-size:0.76rem; color:var(--text-muted); background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:7px 9px; line-height:1.4;">
+                      <strong style="color:var(--text-main);">🏁 Po czym poznam:</strong> ${this.esc(g.criteria)}
+                    </div>
+                  ` : ''}
+
+                  <div style="display:flex; align-items:center; gap:8px; margin-top:2px;">
+                    <button type="button" class="btn" style="padding:2px 7px; font-size:0.7rem;" onclick="App.stepQuarterlyGoalProgress('${g.id}', -10)" title="Cofnij postęp o 10%">−10%</button>
+                    <div class="covey-goal-progress-track">
+                      <div class="covey-goal-progress-fill" style="width:${pct}%;"></div>
+                    </div>
+                    <span style="font-size:0.74rem; font-weight:800; min-width:34px; text-align:right;">${pct}%</span>
+                    <button type="button" class="btn" style="padding:2px 7px; font-size:0.7rem;" onclick="App.stepQuarterlyGoalProgress('${g.id}', 10)" title="Zwiększ postęp o 10%">+10%</button>
+                  </div>
+
+                  <div style="display:flex; justify-content:flex-end; padding-top:4px; border-top:1px dashed var(--border);">
+                    <button type="button" class="btn" style="padding:4px 10px; font-size:0.73rem; font-weight:700; color:var(--accent);" onclick="App.openWeeklyRockModal(null, '${g.id}')">+ Dodaj Wielki Kamień do tego celu</button>
+                  </div>
                 </div>
-              </td>
-              <td style="vertical-align:top;">
-                <div id="goalField_${r.id}_quarterly"></div>
-              </td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="covey-empty-card">
+            <div style="font-size:1.4rem; margin-bottom:4px;">🧭</div>
+            <div style="font-weight:800; font-size:0.94rem;">Nie masz jeszcze ustawionej drabiny na ten kwartał</div>
+            <p style="font-size:0.78rem; color:var(--text-muted); max-width:460px; margin:4px auto 12px;">
+              Zamiast pustej tabelki, uruchom spokojny ekran refleksji krok po kroku — w 3 minuty wyłowisz 1–3 rzeczy naprawdę warte Twojej energii.
+            </p>
+            <button type="button" class="btn btn-primary" onclick="App.openQuarterlyWizard()">🧭 Uruchom refleksję i zaplanuj kwartał →</button>
+          </div>
+        `}
+      </div>
+
+      <!-- SEKCJA 2: WIELKIE KAMIENTIE TYGODNIA (1-3 PRIORYTETY + PODZADANIA DO KALENDARZA I MATRYCY) -->
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+          <div>
+            <h3 style="font-size:1rem; font-weight:800; display:flex; align-items:center; gap:7px;">
+              <span>🪨 Wielkie Kamienie Tygodnia (${rocks.length}/3 zalecane)</span>
+            </h3>
+            <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+              1–3 najważniejsze rzeczy do włożenia do kalendarza przed „piaskiem” codziennych drobiazgów.
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn" onclick="App.openWeeklyRockModal(null, '')">+ Dodaj Kamień ręcznie</button>
+          </div>
+        </div>
+
+        ${rocks.length > 3 ? `
+          <div style="background:var(--amber-light); border:1px solid rgba(217,119,6,0.35); color:var(--amber); border-radius:var(--radius-md); padding:9px 12px; font-size:0.78rem; font-weight:700; margin-bottom:12px;">
+            💡 Stephen Covey zaleca maksymalnie <strong>1–3 Wielkie Kamienie</strong> w jednym tygodniu — więcej rozprasza fokus i obniża szansę ukończenia najważniejszych rzeczy.
+          </div>
+        ` : ''}
+
+        ${rocks.length ? `
+          <div class="covey-goals-grid">
+            ${rocks.map(rk => {
+              const r = roles.find(x => x.id === rk.roleId) || roles[0];
+              const qg = rk.quarterlyGoalId ? qGoals.find(g => g.id === rk.quarterlyGoalId) : null;
+              return `
+                <div class="covey-rock-card">
+                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <span class="task-role-pill" style="cursor:default;">${r ? `${r.emoji} ${this.esc(r.name)}` : ''}</span>
+                      ${qg ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;" title="Wspiera cel kwartalny">↳ 🧭 ${this.esc(qg.title)}</span>` : ''}
+                    </div>
+                    <div style="display:flex; gap:4px; flex-shrink:0;">
+                      <button type="button" class="btn" style="padding:3px 8px; font-size:0.71rem;" onclick="App.openWeeklyRockModal('${rk.id}', '')" title="Edytuj kamień">✏️</button>
+                      <button type="button" class="btn" style="padding:3px 8px; font-size:0.71rem; color:var(--emerald); border-color:var(--emerald-border); background:var(--emerald-light);" onclick="App.archiveWeeklyRock('${rk.id}')" title="Oznacz kamień jako ukończony">✓ Zrobione</button>
+                      <button type="button" class="btn" style="padding:3px 7px; font-size:0.71rem;" onclick="App.deleteWeeklyRock('${rk.id}')" title="Usuń kamień">✕</button>
+                    </div>
+                  </div>
+
+                  <div style="font-size:0.95rem; font-weight:800; color:var(--text-main); line-height:1.35;">🪨 ${this.esc(rk.title)}</div>
+                  ${rk.note ? `<div style="font-size:0.76rem; color:var(--text-muted);">${this.esc(rk.note)}</div>` : ''}
+
+                  <div class="goal-subtasks-box" style="margin-top:4px;">
+                    <div id="rockSubtasksList_${rk.id}" class="goal-subtasks-list"></div>
+                    <form class="goal-subtask-form" onsubmit="event.preventDefault(); App.addRockSubtask('${rk.id}', this);">
+                      <input type="text" name="title" class="input-clean" placeholder="+ Konkretny krok do tego Kamienia..." required style="flex:1; min-width:130px; padding:5px 8px; font-size:0.75rem;">
+                      <input type="date" name="date" class="input-clean" value="${today}" required style="width:auto; padding:4px 6px; font-size:0.73rem; font-weight:600;" title="Dzień realizacji">
+                      <select name="q" class="input-clean" style="width:auto; padding:4px 5px; font-size:0.73rem; font-weight:700;" title="Ćwiartka Matrycy">
+                        <option value="2" selected>Q2</option>
+                        <option value="1">Q1</option>
+                        <option value="3">Q3</option>
+                        <option value="4">Q4</option>
+                      </select>
+                      <button type="submit" class="btn btn-primary" style="padding:5px 9px; font-size:0.75rem;" title="Dodaj krok do Matrycy i Kalendarza">+</button>
+                    </form>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="covey-empty-card">
+            <div style="font-size:1.4rem; margin-bottom:4px;">🪨</div>
+            <div style="font-weight:800; font-size:0.94rem;">Brak Wielkich Kamieni na ten tydzień</div>
+            <p style="font-size:0.78rem; color:var(--text-muted); max-width:460px; margin:4px auto 12px;">
+              Wybierz 1–3 rzeczy, które naprawdę przesuną Twoje cele kwartalne do przodu, zanim słoik wypełni się drobnymi sprawami.
+            </p>
+            <button type="button" class="btn btn-primary" onclick="App.openWeeklyWizard()">🪨 Zaplanuj tydzień krok po kroku →</button>
+          </div>
+        `}
+
+        ${looseSubsCount > 0 ? `
+          <details style="margin-top:14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md); padding:10px 14px;" open>
+            <summary style="cursor:pointer; font-size:0.8rem; font-weight:700; color:var(--text-muted);">
+              📋 Dodatkowe kroki celów wg ról (${looseSubsCount})
+            </summary>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
+              ${roles.map(r => `<div id="goalSubtasksList_${r.id}" class="goal-subtasks-list"></div>`).join('')}
+            </div>
+          </details>
+        ` : `
+          <div style="display:none;">
+            ${roles.map(r => `<div id="goalSubtasksList_${r.id}" class="goal-subtasks-list"></div>`).join('')}
+          </div>
+        `}
+      </div>
     `;
 
-    this.renderGoalFields();
     this.renderGoalSubtasks();
     this.renderGoalsArchive();
+  },
+
+  /* ---- KREATOR REFLEKSJI KWARTALNEJ („TYLKO JA I MÓJ PLAN”) ---- */
+  _qWiz: null,
+
+  QUARTERLY_IDEA_CHIPS: [
+    { label: '🏠 Mieszkanie / dom', snippet: '• Mieszkanie / dom: ' },
+    { label: '🎓 Studia / licencjat', snippet: '• Studia / licencjat: ' },
+    { label: '🫀 Zdrowie i energia', snippet: '• Zdrowie i energia: ' },
+    { label: '💼 Rozwój firmy', snippet: '• Rozwój firmy: ' },
+    { label: '🤝 Bliscy i relacje', snippet: '• Bliscy i relacje: ' },
+    { label: '💰 Spokój finansowy', snippet: '• Spokój finansowy: ' }
+  ],
+
+  openQuarterlyWizard() {
+    const y = Store.state.year || 2026;
+    const curQ = Math.floor(new Date().getMonth() / 3) + 1;
+    const roles = Store.state.roles || [];
+    const existing = (Store.state.quarterlyGoals || [])
+      .filter(g => g && (g.year || y) === y && (g.quarter || curQ) === curQ);
+
+    const focusRoles = {};
+    roles.forEach(r => {
+      focusRoles[r.id] = existing.some(g => g.roleId === r.id);
+    });
+
+    this._qWiz = {
+      step: 1,
+      quarter: curQ,
+      brainDump: '',
+      focusRoles,
+      drafts: existing.length
+        ? existing.map(g => ({
+            id: g.id,
+            title: g.title,
+            roleId: g.roleId,
+            criteria: g.criteria || '',
+            progress: g.progress || 0
+          }))
+        : [{
+            id: null,
+            title: '',
+            roleId: roles[0]?.id || 'r1',
+            criteria: '',
+            progress: 0
+          }]
+    };
+    this.renderQuarterlyWizard();
+  },
+
+  addQuarterlyBrainChip(idx) {
+    if (!this._qWiz) return;
+    const chip = this.QUARTERLY_IDEA_CHIPS[idx];
+    if (!chip) return;
+    const cur = String(this._qWiz.brainDump || '');
+    const sep = cur && !cur.endsWith('\n') ? '\n' : '';
+    this._qWiz.brainDump = cur + sep + chip.snippet;
+    this.renderQuarterlyWizard();
+    setTimeout(() => {
+      const ta = document.getElementById('qWizBrainDump');
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    }, 0);
+  },
+
+  toggleQuarterlyWizardRole(roleId) {
+    if (!this._qWiz) return;
+    this._qWiz.focusRoles[roleId] = !this._qWiz.focusRoles[roleId];
+    // Jeśli szkice są jeszcze puste, dopasuj role pierwszych szkiców do zaznaczonych priorytetów
+    const activeRoles = (Store.state.roles || []).filter(r => this._qWiz.focusRoles[r.id]).map(r => r.id);
+    if (activeRoles.length && this._qWiz.drafts.every(d => !String(d.title || '').trim())) {
+      this._qWiz.drafts = activeRoles.slice(0, 3).map((rId, idx) => ({
+        id: this._qWiz.drafts[idx]?.id || null,
+        title: '',
+        roleId: rId,
+        criteria: '',
+        progress: 0
+      }));
+    }
+    this.renderQuarterlyWizard();
+  },
+
+  addQuarterlyWizardDraft() {
+    if (!this._qWiz) return;
+    const roles = Store.state.roles || [];
+    const activeRole = roles.find(r => this._qWiz.focusRoles[r.id])?.id || roles[0]?.id || 'r1';
+    this._qWiz.drafts.push({
+      id: null,
+      title: '',
+      roleId: activeRole,
+      criteria: '',
+      progress: 0
+    });
+    this.renderQuarterlyWizard();
+  },
+
+  removeQuarterlyWizardDraft(idx) {
+    if (!this._qWiz) return;
+    this._qWiz.drafts.splice(idx, 1);
+    if (this._qWiz.drafts.length === 0) {
+      this.addQuarterlyWizardDraft();
+      return;
+    }
+    this.renderQuarterlyWizard();
+  },
+
+  stepQuarterlyWizard(delta) {
+    if (!this._qWiz) return;
+    const next = Math.min(4, Math.max(1, this._qWiz.step + delta));
+    if (next === 3 && this._qWiz.drafts.every(d => !String(d.title || '').trim())) {
+      const activeRoles = (Store.state.roles || []).filter(r => this._qWiz.focusRoles[r.id]).map(r => r.id);
+      if (activeRoles.length) {
+        this._qWiz.drafts = activeRoles.slice(0, 3).map(rId => ({
+          id: null,
+          title: '',
+          roleId: rId,
+          criteria: '',
+          progress: 0
+        }));
+      }
+    }
+    this._qWiz.step = next;
+    this.renderQuarterlyWizard();
+  },
+
+  finishQuarterlyWizard(continueToWeekly = false) {
+    if (!this._qWiz) return;
+    const y = Store.state.year || 2026;
+    const q = this._qWiz.quarter || (Math.floor(new Date().getMonth() / 3) + 1);
+    const validDrafts = (this._qWiz.drafts || []).filter(d => String(d.title || '').trim());
+
+    if (!Array.isArray(Store.state.quarterlyGoals)) Store.state.quarterlyGoals = [];
+    const keptIds = new Set();
+
+    validDrafts.forEach(d => {
+      const saved = this.addOrUpdateQuarterlyGoal(d.id || null, {
+        title: d.title,
+        roleId: d.roleId,
+        quarter: q,
+        year: y,
+        criteria: d.criteria,
+        progress: d.progress || 0
+      });
+      if (saved) keptIds.add(saved.id);
+    });
+
+    // Jeśli użytkownik usunął w kreatorze istniejący cel z tego kwartału, zapisz usunięcie z tombstonem
+    const toRemove = Store.state.quarterlyGoals.filter(g => g && (g.year || y) === y && (g.quarter || q) === q && !keptIds.has(g.id));
+    if (toRemove.length) {
+      if (!Store.state.deleted) Store.state.deleted = {};
+      toRemove.forEach(g => {
+        Store.state.deleted['quarterlyGoals:' + g.id] = Math.max(Date.now(), (g.updatedAt || g.createdAt || 0) + 1);
+        this._clearMigratedLegacyGoalIfNeeded(g.id, 'quarterly', y);
+      });
+      Store.state.quarterlyGoals = Store.state.quarterlyGoals.filter(g => !toRemove.some(rm => rm.id === g.id));
+    }
+
+    this.save();
+    this._qWiz = null;
+    this.closeModal();
+    this.renderGoals(true);
+    this.renderPlan();
+
+    if (continueToWeekly) {
+      this.openWeeklyWizard();
+    }
+  },
+
+  renderQuarterlyWizard() {
+    const root = document.getElementById('modalRoot');
+    if (!root || !this._qWiz) return;
+    const w = this._qWiz;
+    const roles = Store.state.roles || [];
+    const y = Store.state.year || 2026;
+    const pct = Math.round((w.step / 4) * 100);
+    const validDrafts = (w.drafts || []).filter(d => String(d.title || '').trim());
+
+    let bodyHtml = '';
+    if (w.step === 1) {
+      bodyHtml = `
+        <span class="ritual-step-badge">🧭 Krok 1 z 4 · Zatrzymaj się na chwilę (Q${w.quarter} / ${y})</span>
+        <h2 class="ritual-question">Wyobraź sobie siebie za 90 dni. Z jakich maksymalnie 2–3 rzeczy, które doprowadziłeś do końca, będziesz naprawdę dumny?</h2>
+        <p class="ritual-sub">Nie musisz jeszcze nic perfekcyjnie nazywać. Wyrzuć z głowy to, co teraz najważniejsze w Twoim życiu — praca może spokojnie poczekać, jeśli dziś liczy się mieszkanie albo studia.</p>
+
+        <div style="font-size:0.74rem; font-weight:800; color:var(--text-muted); margin-bottom:6px;">Kliknij podpowiedź, żeby przełamać pustą kartkę:</div>
+        <div class="ritual-chips">
+          ${this.QUARTERLY_IDEA_CHIPS.map((c, idx) => `
+            <button type="button" class="ritual-chip" onclick="App.addQuarterlyBrainChip(${idx})">${this.esc(c.label)}</button>
+          `).join('')}
+        </div>
+
+        <textarea id="qWizBrainDump" class="input-clean ritual-textarea" rows="5" placeholder="Zapisz luźne myśli (tylko dla Ciebie, bez oceniania)...&#10;np. Odebrać klucze do mieszkania, zamknąć rozdział pracy licencjackiej..." oninput="if(App._qWiz) App._qWiz.brainDump = this.value">${this.esc(w.brainDump)}</textarea>
+      `;
+    } else if (w.step === 2) {
+      bodyHtml = `
+        <span class="ritual-step-badge">⚖️ Krok 2 z 4 · Kompas 4 Ról (bez przymusu!)</span>
+        <h2 class="ritual-question">Które role naprawdę potrzebują Twojej uwagi w Q${w.quarter}, a które mogą spokojnie działać w trybie utrzymania?</h2>
+        <p class="ritual-sub">Nie musisz stawiać celu w każdej roli. Świadome powiedzenie „tutaj tylko utrzymuję kurs” zwalnia miejsce na to, co najważniejsze.</p>
+
+        <div class="ritual-role-grid">
+          ${roles.map(r => {
+            const isFocus = Boolean(w.focusRoles[r.id]);
+            return `
+              <button type="button" class="ritual-role-card ${isFocus ? 'is-focus' : ''}" onclick="App.toggleQuarterlyWizardRole('${r.id}')">
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                  <span style="font-size:1.15rem; font-weight:800;">${r.emoji} ${this.esc(r.name)}</span>
+                  <span class="ritual-role-state">${isFocus ? '🎯 Priorytet Q' + w.quarter : '🌿 Utrzymanie'}</span>
+                </div>
+                <div style="font-size:0.75rem; color:var(--text-muted); text-align:left;">
+                  ${isFocus ? 'Skupiam się na konkretnym celu kwartalnym w tej roli.' : 'Rutyny i codzienny rytm wystarczą — bez sztucznych celów.'}
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else if (w.step === 3) {
+      bodyHtml = `
+        <span class="ritual-step-badge">🪜 Krok 3 z 4 · Postaw drabinę pod dobrą ścianą</span>
+        <h2 class="ritual-question">Zamień przemyślenia w 1–3 konkretne cele na ten kwartał.</h2>
+        <p class="ritual-sub">Najważniejsze pytanie Coveya: <strong>„Po czym dokładnie poznam za 90 dni, że ten cel jest skończony?”</strong></p>
+
+        ${String(w.brainDump || '').trim() ? `
+          <div class="ritual-note-preview">
+            <div style="font-size:0.7rem; font-weight:800; color:var(--accent); text-transform:uppercase; margin-bottom:3px;">💭 Twoje myśli z kroku 1:</div>
+            <div style="font-size:0.78rem; color:var(--text-muted); white-space:pre-wrap;">${this.esc(w.brainDump)}</div>
+          </div>
+        ` : ''}
+
+        <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:10px;">
+          ${w.drafts.map((d, idx) => `
+            <div class="ritual-draft-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span style="font-size:0.74rem; font-weight:800; color:var(--accent);">🎯 Cel kwartalny #${idx + 1}</span>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:600;" onchange="if(App._qWiz) App._qWiz.drafts[${idx}].roleId = this.value">
+                    ${roles.map(r => `<option value="${r.id}" ${d.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+                  </select>
+                  ${w.drafts.length > 1 ? `<button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.removeQuarterlyWizardDraft(${idx})">✕</button>` : ''}
+                </div>
+              </div>
+              <input type="text" class="input-clean" style="font-weight:800; font-size:0.9rem;" value="${this.esc(d.title)}" placeholder="np. Odebrać mieszkanie i załatwić formalności..." oninput="if(App._qWiz) App._qWiz.drafts[${idx}].title = this.value">
+              <input type="text" class="input-clean" style="font-size:0.8rem;" value="${this.esc(d.criteria)}" placeholder="Po czym poznam, że gotowe? (np. klucze w ręku / praca wysłana do promotora)" oninput="if(App._qWiz) App._qWiz.drafts[${idx}].criteria = this.value">
+            </div>
+          `).join('')}
+        </div>
+
+        ${w.drafts.length < 4 ? `
+          <button type="button" class="btn" style="align-self:flex-start; font-weight:700;" onclick="App.addQuarterlyWizardDraft()">+ Dodaj kolejny cel kwartalny</button>
+        ` : ''}
+      `;
+    } else {
+      bodyHtml = `
+        <span class="ritual-step-badge">✨ Krok 4 z 4 · Twoja ściana na Q${w.quarter} (${y})</span>
+        <h2 class="ritual-question">Tak wygląda Twój kompas na najbliższe 90 dni.</h2>
+        <div class="ritual-quote">„Nie chodzi o to, jak szybko wspinasz się po drabinie — ważniejsze jest to, czy stoi ona pod właściwą ścianą.” — Stephen Covey</div>
+
+        ${validDrafts.length ? `
+          <div style="display:flex; flex-direction:column; gap:10px; margin:14px 0;">
+            ${validDrafts.map(d => {
+              const r = roles.find(x => x.id === d.roleId) || roles[0];
+              return `
+                <div class="ritual-summary-item">
+                  <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+                    <span class="task-role-pill" style="cursor:default;">${r ? `${r.emoji} ${this.esc(r.name)}` : ''}</span>
+                    <span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:800;">Q${w.quarter}</span>
+                  </div>
+                  <div style="font-size:0.98rem; font-weight:800;">🎯 ${this.esc(d.title)}</div>
+                  ${d.criteria ? `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">🏁 ${this.esc(d.criteria)}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="ritual-note-preview" style="text-align:center; padding:18px;">
+            Nie wpisano jeszcze żadnego celu w Kroku 3 — możesz cofnąć się i dopisać choć jeden cel albo zapisać pusty stan.
+          </div>
+        `}
+      `;
+    }
+
+    root.innerHTML = `
+      <div class="ritual-overlay" onclick="if(event.target===this){ App._qWiz=null; App.closeModal(); }">
+        <div class="ritual-card">
+          <div class="ritual-top">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span style="font-size:0.82rem; font-weight:800; color:var(--accent);">🧭 Refleksja Kwartalna</span>
+              <span style="font-size:0.74rem; color:var(--text-dim);">Tylko Ty i Twój plan</span>
+            </div>
+            <button type="button" class="btn" style="padding:4px 10px; font-size:0.75rem;" onclick="App._qWiz=null; App.closeModal()">Zamknij ✕</button>
+          </div>
+
+          <div class="ritual-progress-track">
+            <div class="ritual-progress-fill" style="width:${pct}%;"></div>
+          </div>
+
+          <div class="ritual-body">
+            ${bodyHtml}
+          </div>
+
+          <div class="ritual-footer">
+            ${w.step > 1
+              ? `<button type="button" class="btn" onclick="App.stepQuarterlyWizard(-1)">← Wstecz</button>`
+              : `<span></span>`}
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-left:auto;">
+              ${w.step < 4
+                ? `<button type="button" class="btn btn-primary" style="padding:10px 20px; font-size:0.88rem;" onclick="App.stepQuarterlyWizard(1)">Dalej →</button>`
+                : `
+                  <button type="button" class="btn" style="padding:10px 16px; font-weight:700;" onclick="App.finishQuarterlyWizard(false)">✓ Zapisz plan kwartału</button>
+                  <button type="button" class="btn btn-primary" style="padding:10px 20px; font-weight:800;" onclick="App.finishQuarterlyWizard(true)">✨ Zapisz i zaplanuj ten tydzień →</button>
+                `}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  /* ---- KREATOR PLANOWANIA TYGODNIA („1–3 WIELKIE KAMIENIE”) ---- */
+  _wWiz: null,
+
+  openWeeklyWizard() {
+    const y = Store.state.year || 2026;
+    const today = this.today();
+    const roles = Store.state.roles || [];
+    const existingRocks = (Store.state.weeklyRocks || []).filter(r => r && (r.year || y) === y);
+    const qGoals = (Store.state.quarterlyGoals || []).filter(g => g && (g.year || y) === y);
+
+    this._wWiz = {
+      step: 1,
+      drafts: existingRocks.length
+        ? existingRocks.map(rk => ({
+            id: rk.id,
+            title: rk.title,
+            roleId: rk.roleId,
+            quarterlyGoalId: rk.quarterlyGoalId || '',
+            note: rk.note || '',
+            firstStep: '',
+            firstStepDate: today,
+            firstStepQ: 2
+          }))
+        : [{
+            id: null,
+            title: '',
+            roleId: qGoals[0]?.roleId || roles[0]?.id || 'r1',
+            quarterlyGoalId: qGoals[0]?.id || '',
+            note: '',
+            firstStep: '',
+            firstStepDate: today,
+            firstStepQ: 2
+          }]
+    };
+    this.renderWeeklyWizard();
+  },
+
+  addWeeklyWizardDraft(preselectQGoalId = '') {
+    if (!this._wWiz) return;
+    const today = this.today();
+    const roles = Store.state.roles || [];
+    const qGoal = preselectQGoalId ? (Store.state.quarterlyGoals || []).find(g => g.id === preselectQGoalId) : null;
+    this._wWiz.drafts.push({
+      id: null,
+      title: '',
+      roleId: qGoal ? qGoal.roleId : (roles[0]?.id || 'r1'),
+      quarterlyGoalId: qGoal ? qGoal.id : '',
+      note: '',
+      firstStep: '',
+      firstStepDate: today,
+      firstStepQ: 2
+    });
+    this.renderWeeklyWizard();
+  },
+
+  removeWeeklyWizardDraft(idx) {
+    if (!this._wWiz) return;
+    this._wWiz.drafts.splice(idx, 1);
+    if (this._wWiz.drafts.length === 0) {
+      this.addWeeklyWizardDraft('');
+      return;
+    }
+    this.renderWeeklyWizard();
+  },
+
+  pickQGoalForWeeklyWizard(qGoalId) {
+    if (!this._wWiz) return;
+    const qGoal = (Store.state.quarterlyGoals || []).find(g => g && g.id === qGoalId);
+    if (!qGoal) return;
+    const emptySlot = this._wWiz.drafts.find(d => !String(d.title || '').trim());
+    if (emptySlot) {
+      emptySlot.quarterlyGoalId = qGoal.id;
+      emptySlot.roleId = qGoal.roleId;
+    } else if (this._wWiz.drafts.length < 4) {
+      this.addWeeklyWizardDraft(qGoal.id);
+    }
+    this._wWiz.step = 2;
+    this.renderWeeklyWizard();
+  },
+
+  stepWeeklyWizard(delta) {
+    if (!this._wWiz) return;
+    this._wWiz.step = Math.min(4, Math.max(1, this._wWiz.step + delta));
+    this.renderWeeklyWizard();
+  },
+
+  finishWeeklyWizard() {
+    if (!this._wWiz) return;
+    const y = Store.state.year || 2026;
+    const today = this.today();
+    const validDrafts = (this._wWiz.drafts || []).filter(d => String(d.title || '').trim());
+
+    if (!Array.isArray(Store.state.weeklyRocks)) Store.state.weeklyRocks = [];
+    const keptIds = new Set();
+
+    validDrafts.forEach(d => {
+      const saved = this.addOrUpdateWeeklyRock(d.id || null, {
+        title: d.title,
+        roleId: d.roleId,
+        quarterlyGoalId: d.quarterlyGoalId,
+        note: d.note,
+        year: y
+      });
+      if (saved) {
+        keptIds.add(saved.id);
+        const stepTitle = String(d.firstStep || '').trim();
+        if (stepTitle) {
+          this.addGoalSubtask(saved.roleId, {
+            title: { value: stepTitle },
+            date: { value: d.firstStepDate || today },
+            q: { value: String(d.firstStepQ || 2) }
+          }, saved.id);
+        }
+      }
+    });
+
+    // Usuń Kamienie świadomie wykasowane w kreatorze
+    const toRemove = Store.state.weeklyRocks.filter(r => r && (r.year || y) === y && !keptIds.has(r.id));
+    if (toRemove.length) {
+      if (!Store.state.deleted) Store.state.deleted = {};
+      toRemove.forEach(r => {
+        Store.state.deleted['weeklyRocks:' + r.id] = Math.max(Date.now(), (r.updatedAt || r.createdAt || 0) + 1);
+        this._clearMigratedLegacyGoalIfNeeded(r.id, 'weekly', y);
+      });
+      Store.state.weeklyRocks = Store.state.weeklyRocks.filter(r => !toRemove.some(rm => rm.id === r.id));
+    }
+
+    this.save();
+    this._wWiz = null;
+    this.closeModal();
+    this.renderAll();
+  },
+
+  renderWeeklyWizard() {
+    const root = document.getElementById('modalRoot');
+    if (!root || !this._wWiz) return;
+    const w = this._wWiz;
+    const y = Store.state.year || 2026;
+    const roles = Store.state.roles || [];
+    const qGoals = (Store.state.quarterlyGoals || []).filter(g => g && (g.year || y) === y);
+    const pct = Math.round((w.step / 4) * 100);
+    const validDrafts = (w.drafts || []).filter(d => String(d.title || '').trim());
+
+    let bodyHtml = '';
+    if (w.step === 1) {
+      bodyHtml = `
+        <span class="ritual-step-badge">🧭 Krok 1 z 4 · Spójrz na swój Kompas</span>
+        <h2 class="ritual-question">Który z Twoich celów kwartalnych zasługuje w tym tygodniu na największy krok do przodu?</h2>
+        <p class="ritual-sub">Tydzień to nie szukanie zajęć na siłę — to wybór 1–3 rzeczy, które przybliżą Cię do Twojej ściany na 90 dni.</p>
+
+        ${qGoals.length ? `
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${qGoals.map(g => {
+              const r = roles.find(x => x.id === g.roleId) || roles[0];
+              return `
+                <div class="ritual-summary-item" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div style="min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:6px; margin-bottom:3px;">
+                      <span class="task-role-pill" style="cursor:default;">${r ? `${r.emoji} ${this.esc(r.name)}` : ''}</span>
+                      <span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:800;">Q${g.quarter} · ${g.progress || 0}%</span>
+                    </div>
+                    <div style="font-weight:800; font-size:0.92rem;">🎯 ${this.esc(g.title)}</div>
+                  </div>
+                  <button type="button" class="btn" style="padding:5px 11px; font-size:0.75rem; font-weight:700; color:var(--accent);" onclick="App.pickQGoalForWeeklyWizard('${g.id}')">+ Ustaw Kamień pod ten cel</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="ritual-note-preview" style="text-align:center; padding:18px;">
+            <div style="font-weight:700; margin-bottom:8px;">Nie masz jeszcze wpisanych celów kwartalnych.</div>
+            <button type="button" class="btn btn-primary" onclick="App._wWiz=null; App.openQuarterlyWizard();">🧭 Najpierw zaplanuj kwartał →</button>
+          </div>
+        `}
+      `;
+    } else if (w.step === 2) {
+      bodyHtml = `
+        <span class="ritual-step-badge">🪨 Krok 2 z 4 · Wybierz 1–3 Wielkie Kamienie</span>
+        <h2 class="ritual-question">Jakie 1–3 rzeczy sprawią, że w niedzielę powiesz: „to był dobry, ważny tydzień”?</h2>
+        <p class="ritual-sub">Nie musisz mieć Kamienia w każdej roli — jeśli firma działa spokojnie, a liczy się mieszkanie lub studia, skup się tylko na nich.</p>
+
+        <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:10px;">
+          ${w.drafts.map((d, idx) => `
+            <div class="ritual-draft-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:0.74rem; font-weight:800; color:var(--accent);">🪨 Wielki Kamień #${idx + 1}</span>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.73rem; font-weight:600;" onchange="if(App._wWiz) App._wWiz.drafts[${idx}].roleId = this.value">
+                    ${roles.map(r => `<option value="${r.id}" ${d.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+                  </select>
+                  <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.73rem; font-weight:600;" onchange="if(App._wWiz) App._wWiz.drafts[${idx}].quarterlyGoalId = this.value">
+                    <option value="">— Osobny priorytet —</option>
+                    ${qGoals.map(g => `<option value="${g.id}" ${d.quarterlyGoalId === g.id ? 'selected' : ''}>🧭 ${this.esc(g.title)}</option>`).join('')}
+                  </select>
+                  ${w.drafts.length > 1 ? `<button type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="App.removeWeeklyWizardDraft(${idx})">✕</button>` : ''}
+                </div>
+              </div>
+              <input type="text" class="input-clean" style="font-weight:800; font-size:0.9rem;" value="${this.esc(d.title)}" placeholder="np. Zamknąć 1. rozdział licencjatu, Przygotować protokół odbioru mieszkania..." oninput="if(App._wWiz) App._wWiz.drafts[${idx}].title = this.value">
+            </div>
+          `).join('')}
+        </div>
+
+        ${w.drafts.length < 3 ? `
+          <button type="button" class="btn" style="align-self:flex-start; font-weight:700;" onclick="App.addWeeklyWizardDraft('')">+ Dodaj kolejny Wielki Kamień (maks. 3)</button>
+        ` : `<div style="font-size:0.74rem; color:var(--emerald); font-weight:700;">✅ Masz komplet 3 Wielkich Kamieni — idealna liczba według Coveya.</div>`}
+      `;
+    } else if (w.step === 3) {
+      bodyHtml = `
+        <span class="ritual-step-badge">📅 Krok 3 z 4 · Włóż Kamienie do kalendarza</span>
+        <h2 class="ritual-question">Jaki jest pierwszy konkretny krok dla każdego Kamienia i w który dzień go zrobisz?</h2>
+        <p class="ritual-sub">Wpisane kroki od razu pojawią się w Twoim Kalendarzu i trafią do Matrycy Q2, zanim wciśnie się tam „piasek” drobnych spraw.</p>
+
+        ${validDrafts.length ? `
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            ${w.drafts.map((d, idx) => {
+              if (!String(d.title || '').trim()) return '';
+              const r = roles.find(x => x.id === d.roleId) || roles[0];
+              return `
+                <div class="ritual-draft-card">
+                  <div style="font-weight:800; font-size:0.88rem;">${r ? r.emoji : '🪨'} ${this.esc(d.title)}</div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <input type="text" class="input-clean" style="flex:1; min-width:190px; font-size:0.82rem;" value="${this.esc(d.firstStep || '')}" placeholder="Pierwszy mały krok (opcjonalnie)..." oninput="if(App._wWiz) App._wWiz.drafts[${idx}].firstStep = this.value">
+                    <input type="date" class="input-clean" style="width:auto; font-size:0.78rem; font-weight:600;" value="${this.esc(d.firstStepDate || this.today())}" onchange="if(App._wWiz) App._wWiz.drafts[${idx}].firstStepDate = this.value">
+                    <select class="input-clean" style="width:auto; font-size:0.78rem; font-weight:700;" onchange="if(App._wWiz) App._wWiz.drafts[${idx}].firstStepQ = parseInt(this.value, 10) || 2">
+                      <option value="2" ${(d.firstStepQ || 2) === 2 ? 'selected' : ''}>💎 Q2</option>
+                      <option value="1" ${d.firstStepQ === 1 ? 'selected' : ''}>🔥 Q1</option>
+                    </select>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="ritual-note-preview" style="text-align:center; padding:16px;">Wróć do Kroku 2 i wpisz co najmniej jeden Wielki Kamień.</div>
+        `}
+      `;
+    } else {
+      bodyHtml = `
+        <span class="ritual-step-badge">🚀 Krok 4 z 4 · Twój tydzień jest gotowy!</span>
+        <h2 class="ritual-question">Najpierw najcięższe kamienie — potem reszta sama znajdzie miejsce.</h2>
+        <div class="ritual-quote">„Najważniejsze jest to, aby najważniejsze rzeczy pozostały najważniejsze.” — Stephen Covey</div>
+
+        ${validDrafts.length ? `
+          <div style="display:flex; flex-direction:column; gap:10px; margin:14px 0;">
+            ${validDrafts.map(d => {
+              const r = roles.find(x => x.id === d.roleId) || roles[0];
+              const qg = d.quarterlyGoalId ? qGoals.find(g => g.id === d.quarterlyGoalId) : null;
+              return `
+                <div class="ritual-summary-item">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                    <span class="task-role-pill" style="cursor:default;">${r ? `${r.emoji} ${this.esc(r.name)}` : ''}</span>
+                    ${qg ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">↳ 🧭 ${this.esc(qg.title)}</span>` : ''}
+                  </div>
+                  <div style="font-size:0.95rem; font-weight:800;">🪨 ${this.esc(d.title)}</div>
+                  ${String(d.firstStep || '').trim() ? `<div style="font-size:0.78rem; color:var(--emerald); font-weight:700; margin-top:4px;">📅 Pierwszy krok (${this.esc(d.firstStepDate)} · Q${d.firstStepQ || 2}): ${this.esc(d.firstStep)}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="ritual-note-preview" style="text-align:center; padding:16px;">Brak wpisanych kamieni — możesz wrócić do Kroku 2 lub zamknąć kreator.</div>
+        `}
+      `;
+    }
+
+    root.innerHTML = `
+      <div class="ritual-overlay" onclick="if(event.target===this){ App._wWiz=null; App.closeModal(); }">
+        <div class="ritual-card">
+          <div class="ritual-top">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span style="font-size:0.82rem; font-weight:800; color:var(--accent);">🪨 Planowanie Tygodnia</span>
+              <span style="font-size:0.74rem; color:var(--text-dim);">1–3 Wielkie Kamienie</span>
+            </div>
+            <button type="button" class="btn" style="padding:4px 10px; font-size:0.75rem;" onclick="App._wWiz=null; App.closeModal()">Zamknij ✕</button>
+          </div>
+
+          <div class="ritual-progress-track">
+            <div class="ritual-progress-fill" style="width:${pct}%;"></div>
+          </div>
+
+          <div class="ritual-body">
+            ${bodyHtml}
+          </div>
+
+          <div class="ritual-footer">
+            ${w.step > 1
+              ? `<button type="button" class="btn" onclick="App.stepWeeklyWizard(-1)">← Wstecz</button>`
+              : `<span></span>`}
+            <div style="display:flex; gap:8px; margin-left:auto;">
+              ${w.step < 4
+                ? `<button type="button" class="btn btn-primary" style="padding:10px 20px; font-size:0.88rem;" onclick="App.stepWeeklyWizard(1)">Dalej →</button>`
+                : `<button type="button" class="btn btn-primary" style="padding:10px 22px; font-size:0.9rem; font-weight:800;" onclick="App.finishWeeklyWizard()">🚀 Zatwierdź plan tygodnia →</button>`}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
   },
 
   startEditGoalSubtask(kind, id) {
@@ -2890,7 +4067,7 @@ const App = {
     this.renderAll();
   },
 
-  addGoalSubtask(roleId, form) {
+  addGoalSubtask(roleId, form, rockId = '') {
     const title = form.title.value.trim();
     if (!title) return;
     const today = this.today();
@@ -2898,8 +4075,9 @@ const App = {
     const q = parseInt(form.q?.value, 10) || 2;
     const targetYear = parseInt(targetDate.slice(0, 4), 10) || Store.state.year;
 
-    const nowTs = Date.now();
+    const nowTs = Date.now() + Math.floor(Math.random() * 1000);
     const remId = 'c_goal_' + nowTs;
+    const extraRock = rockId ? { rockId: String(rockId) } : {};
 
     if (targetDate <= today) {
       const taskId = 't_goal_' + nowTs;
@@ -2911,6 +4089,7 @@ const App = {
         roleId,
         q,
         isGoalSubtask: true,
+        ...extraRock,
         activatedTaskId: taskId,
         done: false,
         createdAt: nowTs
@@ -2925,6 +4104,7 @@ const App = {
         scheduledDate: targetDate,
         fromCalendarDate: targetDate,
         isGoalSubtask: true,
+        ...extraRock,
         delayDays: Math.max(0, D.diff(today, targetDate)),
         year: targetYear,
         createdAt: nowTs
@@ -2938,6 +4118,7 @@ const App = {
         roleId,
         q,
         isGoalSubtask: true,
+        ...extraRock,
         activatedTaskId: null,
         done: false,
         createdAt: nowTs
@@ -3017,88 +4198,24 @@ const App = {
   },
 
   renderGoalSubtasks() {
-    const today = this.today();
+    const allSubs = this.getGoalSubtasksMerged();
+    const rocks = Store.state.weeklyRocks || [];
+    const rockIdsSet = new Set(rocks.map(rk => rk.id));
+
+    // Renderuj kroki przypisane pod poszczególnymi Wielkimi Kamieniami
+    rocks.forEach(rk => {
+      const rBox = document.getElementById(`rockSubtasksList_${rk.id}`);
+      if (!rBox) return;
+      const items = allSubs.filter(it => it.rockId === rk.id);
+      rBox.innerHTML = items.length ? items.map(it => this.renderGoalSubtaskItemHtml(it)).join('') : '';
+    });
+
+    // Renderuj w kontenerach ról (zachowuje kompatybilność dla kroków bez przypisanego kamienia i testów)
     (Store.state.roles || []).forEach(r => {
       const box = document.getElementById(`goalSubtasksList_${r.id}`);
       if (!box) return;
-
-      const roleTasks = (Store.state.tasks || []).filter(t => t.roleId === r.id && t.isGoalSubtask);
-      const activeTaskIds = new Set(roleTasks.map(t => t.id));
-      const activeRemIds = new Set(roleTasks.map(t => t.remId).filter(Boolean));
-
-      const activeSubs = roleTasks.map(t => ({
-        kind: 'task',
-        id: t.id,
-        title: t.title,
-        note: t.note || '',
-        date: t.scheduledDate || today,
-        q: t.q || 2,
-        delay: Math.max(0, D.diff(today, t.scheduledDate || today))
-      }));
-
-      const plannedSubs = (Store.state.reminders || [])
-        .filter(rem =>
-          rem.roleId === r.id &&
-          rem.isGoalSubtask &&
-          !rem.done &&
-          !(rem.activatedTaskId && activeTaskIds.has(rem.activatedTaskId)) &&
-          !activeRemIds.has(rem.id)
-        )
-        .map(rem => ({
-          kind: 'reminder',
-          id: rem.id,
-          title: rem.title,
-          note: rem.note || '',
-          date: rem.date || today,
-          q: rem.q || 2,
-          delay: 0
-        }));
-
-      const all = [...activeSubs, ...plannedSubs].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-
-      if (!all.length) {
-        box.innerHTML = '';
-        return;
-      }
-
-      box.innerHTML = all.map(item => {
-        const isEditing = this.editingGoalSubtaskKey === `${item.kind}:${item.id}`;
-        if (isEditing) {
-          return `
-            <form class="goal-edit-box" onsubmit="event.preventDefault(); App.saveEditGoalSubtask('${item.kind}','${item.id}');">
-              <input type="text" id="subEditTitle_${item.kind}_${item.id}" class="input-clean" style="font-weight:700; font-size:0.78rem; padding:5px 8px;" value="${this.esc(item.title)}" required onkeydown="if(event.key==='Escape') App.cancelEditGoalSubtask()">
-              <textarea id="subEditNote_${item.kind}_${item.id}" class="input-clean" rows="2" style="resize:vertical; font-size:0.74rem; color:var(--text-muted);" placeholder="Notatka pod podzadaniem (opcjonalnie)...">${this.esc(item.note || '')}</textarea>
-              <div style="display:flex; gap:6px; justify-content:flex-end;">
-                <button type="button" class="btn" style="padding:3px 9px; font-size:0.72rem;" onclick="App.cancelEditGoalSubtask()">Anuluj</button>
-                <button type="submit" class="btn btn-primary" style="padding:3px 10px; font-size:0.72rem;">✓ Zapisz</button>
-              </div>
-            </form>
-          `;
-        }
-        return `
-          <div class="goal-subtask-row task-row-macos task-row-editable" ondblclick="if(!App._isInteractiveTarget(event)) App.startEditGoalSubtask('${item.kind}','${item.id}')">
-            <div style="display:flex; align-items:flex-start; gap:6px; flex:1; min-width:0;">
-              <button type="button" class="check-circle" style="width:15px; height:15px; margin-top:2px;" onclick="${item.kind === 'task' ? `App.doneTask('${item.id}')` : `App.doneGoalSubtaskReminder('${item.id}')`}" title="Odhacz podzadanie jako wykonane (trafi do Archiwum)">✓</button>
-              <div class="task-main-col">
-                <div class="task-title-line">
-                  <span class="task-editable-title" style="font-size:0.78rem; font-weight:600; word-break:break-word;" title="Kliknij dwukrotnie, aby edytować podzadanie">${this.esc(item.title)}</span>
-                  <span style="font-size:0.66rem; font-weight:700; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px;" title="${item.kind === 'reminder' ? 'Zaplanowane w Kalendarzu na ' + item.date : 'Aktywne zadanie'}">${item.kind === 'reminder' ? '🗓️' : '📅'} ${this.esc(item.date.slice(5))}</span>
-                  ${item.delay > 0 ? `<span style="font-size:0.65rem; font-weight:800; color:var(--crimson); background:var(--crimson-light); padding:1px 6px; border-radius:999px;">⏳ ${item.delay}d</span>` : ''}
-                </div>
-                ${item.note.trim()
-                  ? `<div class="task-note-text" onclick="App.startEditGoalSubtask('${item.kind}','${item.id}')" title="Kliknij, aby edytować notatkę">${this.esc(item.note)}</div>`
-                  : `<div class="task-note-add-hint" onclick="App.startEditGoalSubtask('${item.kind}','${item.id}')">+ Dodaj notatkę...</div>`}
-              </div>
-            </div>
-            <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-              <span class="q-tag q${item.q}" style="font-size:0.62rem; padding:1px 5px; cursor:pointer;" onclick="${item.kind === 'task' ? `App.cycleQ('${item.id}')` : `App.cycleReminderQ('${item.id}')`}" title="Kliknij, aby zmienić ćwiartkę">Q${item.q}</span>
-              <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="App.startEditGoalSubtask('${item.kind}','${item.id}')" title="Edytuj podzadanie i notatkę">✏️</button>
-              <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="App.openRescheduleModal('${item.id}', '${item.kind}')" title="Zmień dzień realizacji">📅</button>
-              <button type="button" class="btn" style="padding:1px 5px; font-size:0.68rem;" onclick="${item.kind === 'task' ? `App.deleteActiveTask('${item.id}')` : `App.deleteGoalSubtaskReminder('${item.id}')`}" title="Usuń podzadanie">✕</button>
-            </div>
-          </div>
-        `;
-      }).join('');
+      const all = allSubs.filter(it => it.roleId === r.id && (!it.rockId || !rockIdsSet.has(it.rockId)));
+      box.innerHTML = all.length ? all.map(it => this.renderGoalSubtaskItemHtml(it)).join('') : '';
     });
   },
 
@@ -3232,9 +4349,9 @@ const App = {
       <div class="matrix-2x2">
         <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md); padding:16px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border);">
-            <h3 style="font-size:0.92rem; font-weight:800;">⚡ Zrealizowane Cele Tygodniowe (${weeklyDone.length})</h3>
+            <h3 style="font-size:0.92rem; font-weight:800;">🪨 Zrealizowane Wielkie Kamienie (${weeklyDone.length})</h3>
           </div>
-          ${renderGroupList(weeklyDone, 'Brak zarchiwizowanych celów tygodniowych.')}
+          ${renderGroupList(weeklyDone, 'Brak zarchiwizowanych Wielkich Kamieni tygodnia.')}
         </div>
 
         <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md); padding:16px;">
@@ -3251,12 +4368,25 @@ const App = {
     const idx = (Store.state.goalsArchive || []).findIndex(g => g.id === id);
     if (idx < 0) return;
     const [item] = Store.state.goalsArchive.splice(idx, 1);
-    const y = Store.state.year;
-    if (!Store.state.goals[y]) Store.state.goals[y] = {};
-    if (!Store.state.goals[y][item.roleId]) Store.state.goals[y][item.roleId] = {};
-    Store.state.goals[y][item.roleId][item.horizon || 'weekly'] = item.title;
-    if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
-    Store.state.fieldStamps[`goal:${y}:${item.roleId}:${item.horizon || 'weekly'}`] = Date.now();
+    const y = item.year || Store.state.year;
+    if (item.horizon === 'quarterly') {
+      this.addOrUpdateQuarterlyGoal(null, {
+        title: item.title,
+        roleId: item.roleId,
+        quarter: item.quarter || (Math.floor(new Date().getMonth() / 3) + 1),
+        criteria: item.note || '',
+        progress: 0,
+        year: y
+      });
+    } else {
+      this.addOrUpdateWeeklyRock(null, {
+        title: item.title,
+        roleId: item.roleId,
+        quarterlyGoalId: item.quarterlyGoalId || '',
+        note: item.note || '',
+        year: y
+      });
+    }
 
     this.save();
     this.renderGoals(true);

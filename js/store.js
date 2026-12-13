@@ -228,6 +228,83 @@ const Store = {
     delete s.quickNotePos;
     s.horizonDays = Number(s.horizonDays) === 7 ? 7 : 5;
 
+    // Normalizacja nowoczesnych celów Coveya: Cele Kwartalne (quarterlyGoals) + Wielkie Kamienie Tygodnia (weeklyRocks)
+    const curQNum = Math.floor(new Date().getMonth() / 3) + 1;
+    const validRoleIds = new Set((s.roles || []).map(r => r.id));
+    const fallbackRole = s.roles[0]?.id || 'r1';
+
+    if (!Array.isArray(s.quarterlyGoals)) s.quarterlyGoals = [];
+    s.quarterlyGoals = s.quarterlyGoals
+      .filter(g => g && typeof g === 'object' && g.id && String(g.title || '').trim())
+      .map(g => ({
+        id: String(g.id),
+        title: String(g.title).trim(),
+        roleId: validRoleIds.has(g.roleId) ? g.roleId : fallbackRole,
+        quarter: Math.min(4, Math.max(1, parseInt(g.quarter, 10) || curQNum)),
+        year: parseInt(g.year, 10) || s.year || 2026,
+        criteria: String(g.criteria || '').trim(),
+        progress: Math.min(100, Math.max(0, parseInt(g.progress, 10) || 0)),
+        createdAt: Number(g.createdAt) || 1,
+        ...(g.updatedAt ? { updatedAt: Number(g.updatedAt) } : {})
+      }));
+
+    if (!Array.isArray(s.weeklyRocks)) s.weeklyRocks = [];
+    s.weeklyRocks = s.weeklyRocks
+      .filter(r => r && typeof r === 'object' && r.id && String(r.title || '').trim())
+      .map(r => ({
+        id: String(r.id),
+        title: String(r.title).trim(),
+        roleId: validRoleIds.has(r.roleId) ? r.roleId : fallbackRole,
+        quarterlyGoalId: String(r.quarterlyGoalId || ''),
+        note: String(r.note || '').trim(),
+        year: parseInt(r.year, 10) || s.year || 2026,
+        createdAt: Number(r.createdAt) || 1,
+        ...(r.updatedAt ? { updatedAt: Number(r.updatedAt) } : {})
+      }));
+
+    // Jednorazowa migracja własnych wpisów ze starej tabeli s.goals[rok][rola] do quarterlyGoals / weeklyRocks (z pominięciem szablonów Seed.DEFAULT_GOALS)
+    const delMap = (s.deleted && typeof s.deleted === 'object') ? s.deleted : {};
+    const isSeedGoal = (txt) => typeof Seed !== 'undefined' && typeof Seed.isDefaultGoalText === 'function' && Seed.isDefaultGoalText(txt);
+    Object.keys(s.goals || {}).forEach(yrKey => {
+      const yrNum = parseInt(yrKey, 10);
+      if (isNaN(yrNum)) return;
+      const gYear = s.goals[yrKey];
+      if (!gYear || typeof gYear !== 'object') return;
+      Object.keys(gYear).forEach(rId => {
+        if (!validRoleIds.has(rId)) return;
+        const entry = gYear[rId];
+        if (!entry || typeof entry !== 'object') return;
+        const qTitle = String(entry.quarterly || '').trim();
+        const qMigId = `qg_mig_${yrNum}_${rId}`;
+        const hasQ = Boolean(qTitle && !isSeedGoal(qTitle));
+        if (hasQ && !delMap[`quarterlyGoals:${qMigId}`] && !s.quarterlyGoals.some(g => g.id === qMigId)) {
+          s.quarterlyGoals.push({
+            id: qMigId,
+            title: qTitle,
+            roleId: rId,
+            quarter: curQNum,
+            year: yrNum,
+            criteria: String(entry.quarterlyNote || '').trim(),
+            progress: 0,
+            createdAt: 1
+          });
+        }
+        const wTitle = String(entry.weekly || '').trim();
+        const wMigId = `wr_mig_${yrNum}_${rId}`;
+        if (wTitle && !isSeedGoal(wTitle) && !delMap[`weeklyRocks:${wMigId}`] && !s.weeklyRocks.some(r => r.id === wMigId)) {
+          s.weeklyRocks.push({
+            id: wMigId,
+            title: wTitle,
+            roleId: rId,
+            quarterlyGoalId: hasQ ? qMigId : '',
+            note: String(entry.weeklyNote || '').trim(),
+            year: yrNum,
+            createdAt: 1
+          });
+        }
+      });
+    });
+
     if (!Array.isArray(s.dishes)) s.dishes = [];
     s.dishes = s.dishes.filter(d => d && typeof d === 'object' && d.id && String(d.name || '').trim()).map(d => ({
       id: String(d.id),
@@ -492,7 +569,7 @@ const Store = {
     return [...years].sort((a, b) => a - b);
   },
 
-  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'workEvents', 'saw', 'dishes', 'books', 'people', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
+  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'workEvents', 'saw', 'dishes', 'books', 'people', 'quarterlyGoals', 'weeklyRocks', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
   baseline: {},
   baselineStamps: {},
 
