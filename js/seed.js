@@ -88,6 +88,17 @@ const Seed = {
         dismissedWeeks: [],
         spawnedWeeks: []
       },
+      journalEntries: [],
+      journalConfig: {
+        enabled: true,
+        activeDays: [0, 1, 2, 3, 4, 5, 6],
+        startTime: '20:00',
+        q: 2,
+        roleId: 'r2',
+        doneDates: [],
+        dismissedDates: [],
+        spawnedDates: []
+      },
       tasks: [],
       later: [],
       laterFolders: [],

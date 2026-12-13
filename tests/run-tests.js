@@ -102,6 +102,7 @@ function createSandbox() {
           id === 'mealsModuleRoot' ||
           id === 'booksModuleRoot' ||
           id === 'peopleModuleRoot' ||
+          id === 'journalModuleRoot' ||
           id === 'sawContainer' ||
           id === 'matrixGrid' ||
           id === 'horizonBtn5' ||
@@ -549,6 +550,7 @@ test('Synchronizacja komputer -> telefon: odklikane zadania, cele, kalendarz, za
   // Wspólny stan początkowy (na telefonie i komputerze)
   const base = ctx.Seed.build();
   delete base._isSeedOnly;
+  base.journalConfig.enabled = false;
   base.saw = [{
     id: 's_daily',
     title: 'Biblia',
@@ -1170,6 +1172,89 @@ test('Ostrzenie Piły: opcjonalny timer godziny (np. 20:00), edycja w locie i St
   // 6. Store.sig zachowuje idempotentność po merge
   const mergedSelf = ctx.Store.merge(ctx.Store.state, ctx.Store.state);
   assert.strictEqual(ctx.Store.sig(ctx.Store.state), ctx.Store.sig(mergedSelf));
+});
+
+// 27. Moduł Dziennik (📓): przypomnienie o 20:00, 3 pytania, archiwum wpisów i Store.merge (v21.5)
+test('Moduł Dziennik: zadanie o 20:00, zapis 3 pytań, piękne archiwum i Store.merge', () => {
+  const ctx = createSandbox();
+  const today = ctx.App.today();
+
+  const raw = ctx.Seed.build();
+  delete raw._isSeedOnly;
+  raw.tasks = [];
+  raw.reminders = [];
+  raw.saw = [];
+  raw.mealsConfig.enabled = false;
+  raw.booksConfig.enabled = false;
+  raw.peopleConfig.enabled = false;
+
+  const norm = ctx.Store.normalizeState(raw);
+  ctx.Store.state = norm;
+  ctx.Store.rebaseline();
+
+  // 1. Domyślna konfiguracja Dziennika: włączony codziennie o 20:00
+  assert.strictEqual(norm.journalConfig.enabled, true);
+  assert.strictEqual(norm.journalConfig.startTime, '20:00');
+  assert.strictEqual(JSON.stringify(norm.journalConfig.activeDays), JSON.stringify([0, 1, 2, 3, 4, 5, 6]));
+
+  // 2. Przed 20:00 nie pojawia się w zadaniach; o 20:00 wskakuje na Matrycę
+  ctx.App.processDueReminders('19:59');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask), false, 'Przed 20:00 Dziennik nie powinien wskakiwać');
+
+  const spawned = ctx.App.processDueReminders('20:00');
+  assert.strictEqual(spawned, true);
+  const jTask = ctx.Store.state.tasks.find(t => t.isJournalTask);
+  assert.ok(jTask && jTask.journalStartTime === '20:00', 'O 20:00 powinno pojawić się zadanie Dziennika');
+  const cardHtml = ctx.App.renderTaskCardHtml(jTask, today, true);
+  assert.ok(cardHtml.includes('Wypełnij dziennik') && cardHtml.includes('20:00'));
+
+  // 3. Zapis odpowiedzi na 3 pytania tworzy wpis i automatycznie odhacza zadanie z Matrycy
+  ctx.App.saveJournalEntry({
+    date: today,
+    awesome: 'Domknąłem ważny projekt i poszedłem pobiegać',
+    improve: 'Wcześniej odłożyć telefon wieczorem',
+    summary: 'Bardzo produktywny i spokojny dzień z dobrą energią.'
+  });
+  assert.strictEqual(ctx.Store.state.journalEntries.length, 1);
+  const entry = ctx.Store.state.journalEntries[0];
+  assert.strictEqual(entry.id, `j_${today}`);
+  assert.ok(entry.awesome.includes('ważny projekt'));
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask), false, 'Po zapisaniu wpisu zadanie powinno zniknąć z Matrycy');
+  assert.ok(ctx.Store.state.journalConfig.doneDates.includes(today));
+
+  // Ponowne wywołanie o 20:15 nie może przywrócić dzisiejszego zadania
+  ctx.App.processDueReminders('20:15');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask), false);
+
+  // 4. Renderowanie zakładki Dziennik i modali
+  ctx.App.renderJournal();
+  const jHtml = ctx._elements.get('journalModuleRoot').innerHTML;
+  assert.ok(jHtml.includes('Co dzisiaj zrobiłem zajebiście?'));
+  assert.ok(jHtml.includes('Co mógłbym zrobić lepiej, żeby było zajebiście?'));
+  assert.ok(jHtml.includes('Krótki opis dnia'));
+  assert.ok(jHtml.includes('Archiwum Dziennika'));
+  assert.ok(jHtml.includes('Domknąłem ważny projekt i poszedłem pobiegać'));
+
+  ctx.App.openJournalEntryModal(today);
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Co dzisiaj zrobiłem zajebiście?'));
+  ctx.App.openJournalReaderModal(entry.id);
+  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Bardzo produktywny i spokojny dzień'));
+
+  // 5. Store.merge (komputer -> telefon) zachowuje wpisy i nie przywraca wykonanego zadania
+  const phone = ctx.Seed.build();
+  delete phone._isSeedOnly;
+  phone.tasks = [{
+    id: jTask.id,
+    title: '📓 Dziennik dnia — 3 pytania',
+    isJournalTask: true,
+    journalDate: today,
+    scheduledDate: today,
+    createdAt: Date.now()
+  }];
+  const merged = ctx.Store.merge(ctx.Store.state, phone);
+  assert.strictEqual(merged.journalEntries.length, 1);
+  assert.strictEqual(merged.tasks.some(t => t.isJournalTask), false, 'Odklikany Dziennik nie może wrócić na telefonie');
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);

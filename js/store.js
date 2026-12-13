@@ -524,6 +524,52 @@ const Store = {
       spawnedWeeks: Array.isArray(pc.spawnedWeeks) ? [...new Set(pc.spawnedWeeks.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : []
     };
 
+    // Normalizacja modułu Dziennik (📓 — 3 pytania dziennie o 20:00 + archiwum wpisów)
+    if (!Array.isArray(s.journalEntries)) s.journalEntries = [];
+    const journalByDate = new Map();
+    s.journalEntries.forEach(je => {
+      if (!je || typeof je !== 'object') return;
+      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(je.date || '')) ? String(je.date) : '';
+      if (!dateStr) return;
+      const item = {
+        id: String(je.id || ('j_' + dateStr)),
+        date: dateStr,
+        awesome: String(je.awesome || '').trim(),
+        improve: String(je.improve || '').trim(),
+        summary: String(je.summary || '').trim(),
+        createdAt: Number(je.createdAt) || 1,
+        ...(je.updatedAt ? { updatedAt: Number(je.updatedAt) } : {})
+      };
+      if (!item.awesome && !item.improve && !item.summary) return;
+      const prev = journalByDate.get(dateStr);
+      const prevStamp = prev ? (prev.updatedAt || prev.createdAt || 0) : -1;
+      const curStamp = item.updatedAt || item.createdAt || 0;
+      if (!prev || curStamp >= prevStamp) {
+        journalByDate.set(dateStr, item);
+      }
+    });
+    s.journalEntries = [...journalByDate.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+    const jc = (s.journalConfig && typeof s.journalConfig === 'object') ? s.journalConfig : {};
+    const rawJournalDays = Array.isArray(jc.activeDays)
+      ? [...new Set(jc.activeDays.map(n => parseInt(n, 10)).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b)
+      : [0, 1, 2, 3, 4, 5, 6];
+    let normJTime = '20:00';
+    if (jc.startTime !== undefined) {
+      const jt = String(jc.startTime || '').trim();
+      normJTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(jt) ? jt : '';
+    }
+    s.journalConfig = {
+      enabled: jc.enabled !== false,
+      activeDays: rawJournalDays,
+      startTime: normJTime,
+      q: Math.min(4, Math.max(1, parseInt(jc.q, 10) || 2)),
+      roleId: (jc.roleId && s.roles.some(r => r.id === jc.roleId)) ? jc.roleId : 'r2',
+      doneDates: Array.isArray(jc.doneDates) ? [...new Set(jc.doneDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      dismissedDates: Array.isArray(jc.dismissedDates) ? [...new Set(jc.dismissedDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      spawnedDates: Array.isArray(jc.spawnedDates) ? [...new Set(jc.spawnedDates.filter(x => /^\d{4}-\d{2}-\d{2}(?:@\d{2}:\d{2})?$/.test(String(x))))].sort() : []
+    };
+
     // Lata działają wyłącznie na zasadzie zapisanego tekstu w miesiącach danego roku
     const savedYears = this.getSavedYears(s);
     if (!savedYears.includes(Number(s.year))) {
@@ -607,6 +653,10 @@ const Store = {
       addFromDateStr(dk);
     });
 
+    (s?.journalEntries || []).forEach(e => {
+      if (e && e.date) addFromDateStr(e.date);
+    });
+
     if (years.size === 0) {
       years.add(new Date().getFullYear() || 2026);
     }
@@ -614,7 +664,7 @@ const Store = {
     return [...years].sort((a, b) => a - b);
   },
 
-  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'workEvents', 'saw', 'dishes', 'books', 'people', 'quarterlyGoals', 'weeklyRocks', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
+  COLLECTIONS: ['tasks', 'roles', 'later', 'laterFolders', 'reminders', 'workEvents', 'saw', 'dishes', 'books', 'people', 'journalEntries', 'quarterlyGoals', 'weeklyRocks', 'archive', 'goalsArchive', 'affirmations', 'quotes'],
   baseline: {},
   baselineStamps: {},
 
@@ -1006,6 +1056,40 @@ const Store = {
         const doneW = out.peopleConfig.doneWeeks || [];
         const dismW = out.peopleConfig.dismissedWeeks || [];
         if (pw && (doneW.includes(pw) || dismW.includes(pw) || doneW.some(dw => dw >= pw))) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    // Scalanie konfiguracji modułu Dziennik (📓)
+    const jca = ca.journalConfig || {};
+    const jcb = cb.journalConfig || {};
+    const tjca = fa['journalConfig'] || 0;
+    const tjcb = fb['journalConfig'] || 0;
+    const winJc = tjcb > tjca ? jcb : jca;
+    out.journalConfig = {
+      ...winJc,
+      doneDates: [...new Set([...(jca.doneDates || []), ...(jcb.doneDates || [])])],
+      dismissedDates: [...new Set([...(jca.dismissedDates || []), ...(jcb.dismissedDates || [])])],
+      spawnedDates: [...new Set([...(jca.spawnedDates || []), ...(jcb.spawnedDates || [])])]
+    };
+
+    (out.tasks || []).forEach(t => {
+      if (t && t.isJournalTask && t.restoredFromArchive) {
+        const jd = t.journalDate || t.scheduledDate;
+        if (jd) {
+          out.journalConfig.doneDates = out.journalConfig.doneDates.filter(d => d !== jd);
+          out.journalConfig.dismissedDates = out.journalConfig.dismissedDates.filter(d => d !== jd);
+        }
+      }
+    });
+    out.tasks = (out.tasks || []).filter(t => {
+      if (t && t.isJournalTask && !t.restoredFromArchive) {
+        const jd = t.journalDate || t.scheduledDate;
+        const doneJ = out.journalConfig.doneDates || [];
+        const dismJ = out.journalConfig.dismissedDates || [];
+        if (jd && (doneJ.includes(jd) || dismJ.includes(jd) || doneJ.some(d => d >= jd))) {
           return false;
         }
       }

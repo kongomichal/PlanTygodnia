@@ -308,7 +308,7 @@ const App = {
   startEditTask(taskId, ev) {
     if (ev && this._isInteractiveTarget(ev)) return;
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask) return; // Przypomnienia z modułów edytuje się w ich narzędziach
+    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask || t.isJournalTask) return; // Przypomnienia z modułów edytuje się w ich narzędziach
     if (ev) ev.preventDefault();
     this.editingNoteTaskId = null;
     this.editingTaskId = taskId;
@@ -332,7 +332,7 @@ const App = {
 
   saveEditTask(taskId, form) {
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask) {
+    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask || t.isJournalTask) {
       this.editingTaskId = null;
       this.renderAll();
       return;
@@ -591,6 +591,10 @@ const App = {
               <span>👥 <strong>Bliscy & Rodzina</strong></span>
               <span>→</span>
             </button>
+            <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('journal');">
+              <span>📓 <strong>Dziennik (3 pytania o 20:00)</strong></span>
+              <span>→</span>
+            </button>
             <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('calendar');">
               <span>📅 <strong>Kalendarz miesięczny (osobisty)</strong></span>
               <span>→</span>
@@ -623,7 +627,7 @@ const App = {
 
   /* ---- NAWIGACJA PASKA BOCZNEGO NARZĘDZI ---- */
   activeTab: 'matrix',
-  MORE_TOOLS_TABS: ['meals', 'books', 'people', 'saw', 'goals', 'mind', 'archive'],
+  MORE_TOOLS_TABS: ['meals', 'books', 'people', 'journal', 'saw', 'goals', 'mind', 'archive'],
 
   toggleMoreToolsMenu(ev) {
     if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
@@ -649,6 +653,7 @@ const App = {
     else if (target === 'meals') this.renderMeals();
     else if (target === 'books') this.renderBooks();
     else if (target === 'people') this.renderPeople();
+    else if (target === 'journal') this.renderJournal();
     else if (target === 'later') this.renderLater();
     else if (target === 'matrix') {
       this.renderMatrix();
@@ -697,7 +702,7 @@ const App = {
   },
 
   renderTaskCardHtml(t, today, showRolePill = false) {
-    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask);
+    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask || t.isJournalTask);
     if (!isAutoTask && this.editingTaskId === t.id) {
       return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
     }
@@ -706,6 +711,7 @@ const App = {
     const isShoppingTask = Boolean(t.isShoppingTask);
     const isDailyMealsTask = Boolean(t.isDailyMealsTask);
     const isPeopleTask = Boolean(t.isPeopleTask);
+    const isJournalTask = Boolean(t.isJournalTask);
     const personObj = isPeopleTask ? (Store.state.people || []).find(p => p && p.id === t.personId) : null;
     const displayTitle = isBookTask
       ? (activeBookObj ? `📚 Książka: „${activeBookObj.title}”` : '📚 Czytanie książki')
@@ -721,6 +727,7 @@ const App = {
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;">🎯 Cel</span>` : '',
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800; cursor:pointer;" onclick="App.switchTab('people')" title="Otwórz listę Bliscy & Rodzina">👥 Bliscy</span>` : '',
+      isJournalTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800; cursor:pointer;" onclick="App.openJournalEntryModal('${this.esc(t.journalDate || t.scheduledDate || today)}')" title="Wypełnij dzisiejszy dziennik">📓 Dziennik ${this.esc((t.journalDate || t.scheduledDate || '').slice(5))}${t.journalStartTime ? ` · ⏰ ${this.esc(t.journalStartTime)}` : ''}</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 Zakupy ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ Posiłki ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}${t.sawStartTime ? ` · ⏰ ${this.esc(t.sawStartTime)}` : ''}</span>` : '',
@@ -733,6 +740,7 @@ const App = {
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;" title="Podzadanie celu">🎯</span>` : '',
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" onclick="App.switchTab('people')">👥</span>` : '',
+      isJournalTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;" onclick="App.openJournalEntryModal('${this.esc(t.journalDate || t.scheduledDate || today)}')">📓 ${this.esc((t.journalDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
       t.sawId ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); font-weight:700;">🪚 ${this.esc((t.sawDate || '').slice(5))}${t.sawStartTime ? ` · ${this.esc(t.sawStartTime)}` : ''}</span>` : '',
@@ -751,10 +759,10 @@ const App = {
 
     const accentBorderStyle = (t.sawId || isDailyMealsTask)
       ? 'border-left: 3px solid var(--emerald);'
-      : ((isShoppingTask || isPeopleTask) ? 'border-left: 3px solid var(--amber);' : (isBookTask ? 'border-left: 3px solid var(--accent);' : ''));
+      : ((isShoppingTask || isPeopleTask) ? 'border-left: 3px solid var(--amber);' : ((isBookTask || isJournalTask) ? 'border-left: 3px solid var(--accent);' : ''));
 
     return `
-      <div class="task-row task-row-macos ${(isBookTask || isShoppingTask || isDailyMealsTask) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
+      <div class="task-row task-row-macos ${(isBookTask || isShoppingTask || isDailyMealsTask || isJournalTask) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
         <!-- Pasek górny na telefonie: wszystko w JEDNEJ linii (Checkbox + Filar + Data + Opóźnienie + Q + Akcje) -->
         <div class="task-mobile-meta-bar">
           <div class="task-mobile-meta-left">
@@ -789,6 +797,7 @@ const App = {
         ${isBookTask ? this.renderBookCardWidget(activeBookObj, t.id) : ''}
         ${isShoppingTask ? this.renderShoppingCardWidget(t) : ''}
         ${isDailyMealsTask ? this.renderDailyMealsCardWidget(t) : ''}
+        ${isJournalTask ? this.renderJournalCardWidget(t) : ''}
       </div>
     `;
   },
@@ -947,6 +956,14 @@ const App = {
         if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
         if (!pc.spawnedWeeks.includes(wk)) pc.spawnedWeeks.push(wk);
       }
+      if (t.isJournalTask && Store.state.journalConfig) {
+        const jc = Store.state.journalConfig;
+        const jd = t.journalDate || t.scheduledDate || today;
+        if (!Array.isArray(jc.dismissedDates)) jc.dismissedDates = [];
+        if (!jc.dismissedDates.includes(jd)) jc.dismissedDates.push(jd);
+        if (!Array.isArray(jc.spawnedDates)) jc.spawnedDates = [];
+        if (!jc.spawnedDates.includes(jd)) jc.spawnedDates.push(jd);
+      }
       if (linkedRem) {
         linkedRem.date = newDate;
         linkedRem.title = t.title;
@@ -1082,6 +1099,15 @@ const App = {
       if (!pc.dismissedWeeks.includes(wk)) pc.dismissedWeeks.push(wk);
       if (!Array.isArray(pc.spawnedWeeks)) pc.spawnedWeeks = [];
       if (!pc.spawnedWeeks.includes(wk)) pc.spawnedWeeks.push(wk);
+    }
+    // 7. Jeśli zadanie było codziennym przypomnieniem Dziennika — oznacz dzień jako odrzucony
+    if (t && t.isJournalTask && Store.state.journalConfig) {
+      const jc = Store.state.journalConfig;
+      const jd = t.journalDate || t.scheduledDate || this.today();
+      if (!Array.isArray(jc.dismissedDates)) jc.dismissedDates = [];
+      if (!jc.dismissedDates.includes(jd)) jc.dismissedDates.push(jd);
+      if (!Array.isArray(jc.spawnedDates)) jc.spawnedDates = [];
+      if (!jc.spawnedDates.includes(jd)) jc.spawnedDates.push(jd);
     }
     this.save();
     this.renderAll();
@@ -1232,6 +1258,18 @@ const App = {
       if (!mc.spawnedMealDates.includes(mealDay)) mc.spawnedMealDates.push(mealDay);
     }
 
+    if (t.isJournalTask && Store.state.journalConfig) {
+      const jc = Store.state.journalConfig;
+      const jDay = t.journalDate || t.scheduledDate || today;
+      if (!Array.isArray(jc.doneDates)) jc.doneDates = [];
+      if (!Array.isArray(jc.spawnedDates)) jc.spawnedDates = [];
+      if (!jc.doneDates.includes(jDay)) jc.doneDates.push(jDay);
+      if (!jc.spawnedDates.includes(jDay)) jc.spawnedDates.push(jDay);
+      if (!jc.doneDates.includes(today)) jc.doneDates.push(today);
+      if (!jc.spawnedDates.includes(today)) jc.spawnedDates.push(today);
+      this.touchJournalConfigStamp();
+    }
+
     const delay = Math.max(0, D.diff(today, t.scheduledDate || today));
     const now = new Date();
     const stamp = `${today} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
@@ -1258,6 +1296,8 @@ const App = {
       shopDate: t.shopDate || null,
       isDailyMealsTask: Boolean(t.isDailyMealsTask),
       mealDate: t.mealDate || null,
+      isJournalTask: Boolean(t.isJournalTask),
+      journalDate: t.journalDate || null,
       isGoalSubtask: Boolean(t.isGoalSubtask),
       remId: t.remId || null,
       fromCalendarDate: t.fromCalendarDate || null,
@@ -1713,6 +1753,60 @@ const App = {
           spawnedNewTask = true;
         }
         if (!pc.spawnedWeeks.includes(curWeekKey)) pc.spawnedWeeks.push(curWeekKey);
+        changed = true;
+      }
+    }
+
+    // 2e. Automatyczne codzienne przypomnienie Dziennika (📓 o 20:00 — 3 pytania dnia)
+    const jc = Store.state.journalConfig;
+    if (jc && jc.enabled !== false) {
+      if (!Array.isArray(jc.doneDates)) jc.doneDates = [];
+      if (!Array.isArray(jc.dismissedDates)) jc.dismissedDates = [];
+      if (!Array.isArray(jc.spawnedDates)) jc.spawnedDates = [];
+
+      const activeJournalTasks = (Store.state.tasks || [])
+        .filter(t => t && t.isJournalTask)
+        .sort((a, b) => String(a.scheduledDate || '').localeCompare(String(b.scheduledDate || '')));
+
+      if (activeJournalTasks.length > 1) {
+        const dropJournal = activeJournalTasks.slice(1);
+        const dropIds = new Set(dropJournal.map(t => t.id));
+        Store.state.tasks = Store.state.tasks.filter(t => !dropIds.has(t.id));
+        changed = true;
+      }
+
+      const todayEntry = (Store.state.journalEntries || []).find(e => e && e.date === today && (e.awesome || e.improve || e.summary));
+      if (todayEntry && !jc.doneDates.includes(today)) {
+        jc.doneDates.push(today);
+        Store.state.tasks = (Store.state.tasks || []).filter(t => !(t && t.isJournalTask && (t.journalDate || t.scheduledDate) === today));
+        changed = true;
+      }
+
+      const hasUnfinishedJournal = (Store.state.tasks || []).some(t => t && t.isJournalTask);
+      const jActDays = Array.isArray(jc.activeDays) ? jc.activeDays : [0, 1, 2, 3, 4, 5, 6];
+      const jStartTime = this.normalizeSawStartTime(jc.startTime);
+      const jTimeReady = !jStartTime || nowHHMM >= jStartTime;
+      const jSpawnKey = jStartTime ? `${today}@${jStartTime}` : today;
+      const jTaskId = jStartTime ? `t_journal_${today}_${jStartTime.replace(':', '')}` : `t_journal_${today}`;
+      const jWasDeleted = Boolean(Store.state.deleted && Store.state.deleted['tasks:' + jTaskId]);
+
+      if (!hasUnfinishedJournal && jActDays.includes(D.dow(today)) && jTimeReady && !jc.doneDates.includes(today) && !jc.dismissedDates.includes(today) && !jc.spawnedDates.includes(jSpawnKey) && !jWasDeleted) {
+        Store.state.tasks.push({
+          id: jTaskId,
+          title: '📓 Dziennik dnia — 3 pytania',
+          note: 'Co zrobiłem zajebiście • Co poprawić • Krótki opis dnia',
+          roleId: jc.roleId || 'r2',
+          q: Number(jc.q) || 2,
+          scheduledDate: today,
+          isJournalTask: true,
+          journalDate: today,
+          journalStartTime: jStartTime,
+          delayDays: 0,
+          year: parseInt(today.slice(0, 4), 10) || Store.state.year,
+          createdAt: Date.now()
+        });
+        if (!jc.spawnedDates.includes(jSpawnKey)) jc.spawnedDates.push(jSpawnKey);
+        spawnedNewTask = true;
         changed = true;
       }
     }
@@ -5180,6 +5274,19 @@ const App = {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
     }
 
+    if (item.isJournalTask) {
+      const targetJDate = item.journalDate || item.scheduledDate || today;
+      restoredTask.isJournalTask = true;
+      restoredTask.journalDate = targetJDate;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.journalConfig) {
+        const jc = Store.state.journalConfig;
+        if (Array.isArray(jc.doneDates)) jc.doneDates = jc.doneDates.filter(d => d !== targetJDate);
+        if (Array.isArray(jc.dismissedDates)) jc.dismissedDates = jc.dismissedDates.filter(d => d !== targetJDate);
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isJournalTask);
+    }
+
     if (item.remId) {
       restoredTask.remId = item.remId;
       restoredTask.fromCalendarDate = item.fromCalendarDate || item.scheduledDate || today;
@@ -7840,6 +7947,19 @@ const App = {
     const nextPerson = this.getCurrentPerson();
     if (!nextPerson) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
+    }
+
+    if (item.isJournalTask) {
+      const targetJDate = item.journalDate || item.scheduledDate || today;
+      restoredTask.isJournalTask = true;
+      restoredTask.journalDate = targetJDate;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.journalConfig) {
+        const jc = Store.state.journalConfig;
+        if (Array.isArray(jc.doneDates)) jc.doneDates = jc.doneDates.filter(d => d !== targetJDate);
+        if (Array.isArray(jc.dismissedDates)) jc.dismissedDates = jc.dismissedDates.filter(d => d !== targetJDate);
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isJournalTask);
     } else {
       (Store.state.tasks || []).forEach(t => {
         if (t && t.isPeopleTask && t.personId === personId) {
@@ -7984,6 +8104,19 @@ const App = {
     this.touchPeopleConfigStamp();
     if (!pc.enabled) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isPeopleTask);
+    }
+
+    if (item.isJournalTask) {
+      const targetJDate = item.journalDate || item.scheduledDate || today;
+      restoredTask.isJournalTask = true;
+      restoredTask.journalDate = targetJDate;
+      restoredTask.restoredFromArchive = true;
+      if (Store.state.journalConfig) {
+        const jc = Store.state.journalConfig;
+        if (Array.isArray(jc.doneDates)) jc.doneDates = jc.doneDates.filter(d => d !== targetJDate);
+        if (Array.isArray(jc.dismissedDates)) jc.dismissedDates = jc.dismissedDates.filter(d => d !== targetJDate);
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isJournalTask);
     } else {
       this.processDueReminders();
     }
@@ -8155,6 +8288,688 @@ const App = {
             Lista jest pusta — dodaj pierwszą osobę powyżej.
           </div>
         `}
+      </div>
+    `;
+  },
+
+  /* ============================================================================
+     MODUŁ: DZIENNIK (📓 — 3 PYTANIA O 20:00 + ARCHIWUM DO CZYTANIA)
+     ============================================================================ */
+  journalSelectedDate: null,
+  journalYearFilter: 'all',
+  journalMonthFilter: 'all',
+  journalSearchQuery: '',
+  journalShowConfig: false,
+
+  touchJournalConfigStamp() {
+    if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
+    Store.state.fieldStamps['journalConfig'] = Date.now();
+  },
+
+  formatJournalFullDate(dateStr) {
+    const parts = String(dateStr || '').split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) {
+      return { dayNum: '', weekday: '', monthYear: '', full: String(dateStr || '') };
+    }
+    const [y, m, d] = parts;
+    const dt = new Date(y, m - 1, d);
+    const weekdays = ['Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota'];
+    const monthsGen = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'];
+    const monthsNom = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+    const weekday = weekdays[dt.getDay()];
+    return {
+      dayNum: String(d).padStart(2, '0'),
+      weekday,
+      monthYear: `${monthsNom[m - 1]} ${y}`,
+      full: `${weekday}, ${d} ${monthsGen[m - 1]} ${y}`
+    };
+  },
+
+  getJournalStreak() {
+    const entries = Store.state.journalEntries || [];
+    if (!entries.length) return 0;
+    const dateSet = new Set(entries.map(e => e && e.date).filter(Boolean));
+    const today = this.today();
+    let cursor = dateSet.has(today) ? today : D.addDays(today, -1);
+    if (!dateSet.has(cursor)) return 0;
+    let streak = 0;
+    while (dateSet.has(cursor)) {
+      streak++;
+      cursor = D.addDays(cursor, -1);
+    }
+    return streak;
+  },
+
+  saveJournalEntry(payload) {
+    const today = this.today();
+    const rawDate = String((payload && payload.date) || this.journalSelectedDate || today).trim();
+    const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
+    const awesome = String((payload && payload.awesome) || '').trim();
+    const improve = String((payload && payload.improve) || '').trim();
+    const summary = String((payload && payload.summary) || '').trim();
+
+    if (!awesome && !improve && !summary) {
+      alert('Wpisz przynajmniej jedną odpowiedź w Dzienniku przed zapisaniem.');
+      return null;
+    }
+
+    if (!Array.isArray(Store.state.journalEntries)) Store.state.journalEntries = [];
+    const entryId = `j_${dateStr}`;
+    const existingIdx = Store.state.journalEntries.findIndex(e => e && (e.id === entryId || e.date === dateStr));
+    const now = Date.now();
+    let savedObj;
+    if (existingIdx >= 0) {
+      const prev = Store.state.journalEntries[existingIdx];
+      savedObj = {
+        ...prev,
+        id: prev.id || entryId,
+        date: dateStr,
+        awesome,
+        improve,
+        summary,
+        createdAt: prev.createdAt || now,
+        updatedAt: now
+      };
+      Store.state.journalEntries[existingIdx] = savedObj;
+    } else {
+      savedObj = {
+        id: entryId,
+        date: dateStr,
+        awesome,
+        improve,
+        summary,
+        createdAt: now,
+        updatedAt: now
+      };
+      Store.state.journalEntries.unshift(savedObj);
+    }
+
+    Store.state.journalEntries.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    this.journalSelectedDate = dateStr;
+
+    const jc = Store.state.journalConfig;
+    if (jc) {
+      if (!Array.isArray(jc.doneDates)) jc.doneDates = [];
+      if (!Array.isArray(jc.spawnedDates)) jc.spawnedDates = [];
+      if (!jc.doneDates.includes(dateStr)) jc.doneDates.push(dateStr);
+      if (!jc.spawnedDates.includes(dateStr)) jc.spawnedDates.push(dateStr);
+      this.touchJournalConfigStamp();
+    }
+
+    // Jeśli istnieje aktywne przypomnienie na Matrycy dla tego dnia (lub dzisiejszego), odhacz je automatycznie
+    const matchingTask = (Store.state.tasks || []).find(t =>
+      t && t.isJournalTask && ((t.journalDate || t.scheduledDate) === dateStr || dateStr === today)
+    );
+    if (matchingTask) {
+      this.doneTask(matchingTask.id);
+    } else {
+      this.save();
+      this.renderAll();
+    }
+
+    this.showToast(`📓 Zapisano wpis w Dzienniku (${dateStr})!`);
+    return savedObj;
+  },
+
+  deleteJournalEntry(id) {
+    const e = (Store.state.journalEntries || []).find(x => x && x.id === id);
+    if (!e) return;
+    const fmt = this.formatJournalFullDate(e.date);
+    if (!confirm(`Czy na pewno chcesz usunąć wpis Dziennika z dnia ${fmt.full}?`)) return;
+    Store.state.journalEntries = (Store.state.journalEntries || []).filter(x => x && x.id !== id);
+    this.save();
+    this.renderAll();
+  },
+
+  selectJournalDate(dateStr) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) {
+      this.journalSelectedDate = String(dateStr);
+      this.renderJournal();
+    }
+  },
+
+  editJournalEntry(dateStr) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) {
+      this.journalSelectedDate = String(dateStr);
+    }
+    if (this.activeTab !== 'journal') {
+      this.switchTab('journal');
+    } else {
+      this.renderJournal();
+    }
+    setTimeout(() => {
+      const firstInput = document.getElementById('journalAwesomeInput');
+      if (firstInput) {
+        firstInput.focus();
+        if (typeof firstInput.scrollIntoView === 'function') {
+          firstInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    }, 50);
+  },
+
+  submitJournalForm(form) {
+    if (!form) return;
+    this.saveJournalEntry({
+      date: form.journalDate ? form.journalDate.value : this.today(),
+      awesome: form.awesome ? form.awesome.value : '',
+      improve: form.improve ? form.improve.value : '',
+      summary: form.summary ? form.summary.value : ''
+    });
+  },
+
+  toggleJournalConfigPanel() {
+    this.journalShowConfig = !this.journalShowConfig;
+    this.renderJournal();
+  },
+
+  toggleJournalEnabled() {
+    const jc = Store.state.journalConfig;
+    if (!jc) return;
+    jc.enabled = (jc.enabled === false);
+    if (!jc.enabled) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isJournalTask);
+    } else {
+      this.processDueReminders();
+    }
+    this.touchJournalConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  updateJournalStartTime(val) {
+    const jc = Store.state.journalConfig;
+    if (!jc) return;
+    const norm = this.normalizeSawStartTime(val);
+    jc.startTime = norm;
+    const today = this.today();
+    const nowHHMM = this.getNowTimeHHMM();
+    if (norm && nowHHMM < norm) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !(t && t.isJournalTask && (t.journalDate || t.scheduledDate) === today));
+      if (Array.isArray(jc.spawnedDates)) {
+        jc.spawnedDates = jc.spawnedDates.filter(k => k !== today && !String(k).startsWith(today + '@'));
+      }
+    } else {
+      (Store.state.tasks || []).forEach(t => {
+        if (t && t.isJournalTask) t.journalStartTime = norm;
+      });
+    }
+    this.touchJournalConfigStamp();
+    this.processDueReminders();
+    this.save();
+    this.renderAll();
+  },
+
+  toggleJournalActiveDay(dowIdx) {
+    const jc = Store.state.journalConfig;
+    if (!jc) return;
+    if (!Array.isArray(jc.activeDays)) jc.activeDays = [0, 1, 2, 3, 4, 5, 6];
+    const i = jc.activeDays.indexOf(dowIdx);
+    if (i >= 0) jc.activeDays.splice(i, 1);
+    else jc.activeDays.push(dowIdx);
+    jc.activeDays.sort((a, b) => a - b);
+    this.touchJournalConfigStamp();
+    this.processDueReminders();
+    this.save();
+    this.renderAll();
+  },
+
+  setJournalQ(qVal) {
+    const jc = Store.state.journalConfig;
+    if (!jc) return;
+    jc.q = Math.min(4, Math.max(1, parseInt(qVal, 10) || 2));
+    (Store.state.tasks || []).forEach(t => { if (t && t.isJournalTask) t.q = jc.q; });
+    this.touchJournalConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  setJournalRole(roleId) {
+    const jc = Store.state.journalConfig;
+    if (!jc) return;
+    jc.roleId = roleId || 'r2';
+    (Store.state.tasks || []).forEach(t => { if (t && t.isJournalTask) t.roleId = jc.roleId; });
+    this.touchJournalConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  spawnJournalTaskNow() {
+    const jc = Store.state.journalConfig;
+    if (!jc) return;
+    const today = this.today();
+    const existing = (Store.state.tasks || []).find(t => t && t.isJournalTask);
+    if (existing) {
+      this.openJournalEntryModal(existing.journalDate || today);
+      return;
+    }
+    const jTime = this.normalizeSawStartTime(jc.startTime);
+    const jTaskId = jTime ? `t_journal_${today}_${jTime.replace(':', '')}` : `t_journal_${today}`;
+    if (Store.state.deleted) delete Store.state.deleted['tasks:' + jTaskId];
+    if (Array.isArray(jc.doneDates)) jc.doneDates = jc.doneDates.filter(d => d !== today);
+    if (Array.isArray(jc.dismissedDates)) jc.dismissedDates = jc.dismissedDates.filter(d => d !== today);
+    Store.state.tasks.push({
+      id: jTaskId,
+      title: '📓 Dziennik dnia — 3 pytania',
+      note: 'Co zrobiłem zajebiście • Co poprawić • Krótki opis dnia',
+      roleId: jc.roleId || 'r2',
+      q: Number(jc.q) || 2,
+      scheduledDate: today,
+      isJournalTask: true,
+      journalDate: today,
+      journalStartTime: jTime,
+      delayDays: 0,
+      year: parseInt(today.slice(0, 4), 10) || Store.state.year,
+      createdAt: Date.now()
+    });
+    this.touchJournalConfigStamp();
+    this.save();
+    this.renderAll();
+    this.switchTab('matrix');
+  },
+
+  renderJournalCardWidget(t) {
+    const jDate = (t && (t.journalDate || t.scheduledDate)) || this.today();
+    return `
+      <div class="journal-matrix-widget">
+        <div style="font-size:0.76rem; font-weight:700; color:var(--text-main);">
+          ✍️ Wieczorne 3 pytania: co wyszło zajebiście, co poprawić i opis dnia
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" style="padding:4px 10px; font-size:0.74rem;" onclick="App.openJournalEntryModal('${this.esc(jDate)}')">✍️ Wypełnij dziennik</button>
+          <button type="button" class="btn" style="padding:4px 9px; font-size:0.74rem;" onclick="App.switchTab('journal')">📖 Archiwum</button>
+        </div>
+      </div>
+    `;
+  },
+
+  openJournalEntryModal(dateStr = this.today()) {
+    const root = document.getElementById('modalRoot');
+    if (!root) return;
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? String(dateStr) : this.today();
+    const existing = (Store.state.journalEntries || []).find(e => e && e.date === safeDate);
+    const fmt = this.formatJournalFullDate(safeDate);
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
+        <div class="modal" style="max-width:640px;">
+          <div class="modal-header">
+            <div>
+              <h3 style="font-size:1.05rem; font-weight:800;">📓 Dziennik — ${this.esc(fmt.full)}</h3>
+              <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">Chwila spokojnej refleksji na koniec dnia. Po zapisaniu wpis trafi do Twojego prywatnego archiwum.</p>
+            </div>
+            <button type="button" class="btn" onclick="App.closeModal()">✕</button>
+          </div>
+          <form onsubmit="event.preventDefault(); App.saveJournalEntry({ date: this.journalDate.value, awesome: this.awesome.value, improve: this.improve.value, summary: this.summary.value }); App.closeModal();" style="display:flex; flex-direction:column; gap:12px;">
+            <input type="hidden" name="journalDate" value="${this.esc(safeDate)}">
+            <div class="journal-q-block q-awesome">
+              <label class="journal-q-label">🔥 1. Co dzisiaj zrobiłem zajebiście?</label>
+              <textarea name="awesome" class="journal-textarea" placeholder="Twoje wygrane, odwaga, konsekwencja, małe i duże sukcesy...">${this.esc(existing ? existing.awesome : '')}</textarea>
+            </div>
+            <div class="journal-q-block q-improve">
+              <label class="journal-q-label">🚀 2. Co mógłbym zrobić lepiej, żeby było zajebiście?</label>
+              <textarea name="improve" class="journal-textarea" placeholder="Wnioski na jutro, co poprawić w nawykach, relacjach, firmie lub fokusie...">${this.esc(existing ? existing.improve : '')}</textarea>
+            </div>
+            <div class="journal-q-block q-summary">
+              <label class="journal-q-label">📝 3. Krótki opis dnia</label>
+              <textarea name="summary" class="journal-textarea" placeholder="Jak wyglądał ten dzień w kilku zdaniach — myśli, wydarzenia, emocje...">${this.esc(existing ? existing.summary : '')}</textarea>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:4px;">
+              <button type="button" class="btn" onclick="App.closeModal(); App.switchTab('journal');">📖 Otwórz całe archiwum</button>
+              <button type="submit" class="btn btn-primary" style="padding:9px 20px;">💾 Zapisz wpis w Dzienniku</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  openJournalReaderModal(entryId) {
+    const root = document.getElementById('modalRoot');
+    if (!root) return;
+    const sorted = [...(Store.state.journalEntries || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const idx = sorted.findIndex(e => e && (e.id === entryId || e.date === entryId));
+    if (idx < 0) return;
+    const entry = sorted[idx];
+    const fmt = this.formatJournalFullDate(entry.date);
+    const newerEntry = idx > 0 ? sorted[idx - 1] : null;
+    const olderEntry = idx < sorted.length - 1 ? sorted[idx + 1] : null;
+
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
+        <div class="modal" style="max-width:720px; padding:26px;">
+          <div class="modal-header" style="margin-bottom:16px;">
+            <div class="journal-date-badge">
+              <span class="journal-date-day">${this.esc(fmt.dayNum)}</span>
+              <div class="journal-date-text">
+                <span class="journal-date-title">${this.esc(fmt.full)}</span>
+                <span class="journal-date-sub">📓 Wpis z Dziennika (${this.esc(entry.date)})</span>
+              </div>
+            </div>
+            <button type="button" class="btn" onclick="App.closeModal()">✕</button>
+          </div>
+
+          <div class="journal-answers-grid" style="gap:16px;">
+            <div class="journal-answer-box q-awesome" style="padding:16px 18px;">
+              <div class="journal-answer-q">🔥 Co dzisiaj zrobiłem zajebiście?</div>
+              ${entry.awesome
+                ? `<div class="journal-answer-body" style="font-size:1rem; line-height:1.7;">${this.esc(entry.awesome)}</div>`
+                : `<div class="journal-answer-empty">Brak wpisu na to pytanie.</div>`}
+            </div>
+            <div class="journal-answer-box q-improve" style="padding:16px 18px;">
+              <div class="journal-answer-q">🚀 Co mógłbym zrobić lepiej, żeby było zajebiście?</div>
+              ${entry.improve
+                ? `<div class="journal-answer-body" style="font-size:1rem; line-height:1.7;">${this.esc(entry.improve)}</div>`
+                : `<div class="journal-answer-empty">Brak wpisu na to pytanie.</div>`}
+            </div>
+            <div class="journal-answer-box q-summary" style="padding:16px 18px;">
+              <div class="journal-answer-q">📝 Krótki opis dnia</div>
+              ${entry.summary
+                ? `<div class="journal-answer-body" style="font-size:1rem; line-height:1.7;">${this.esc(entry.summary)}</div>`
+                : `<div class="journal-answer-empty">Brak wpisu na to pytanie.</div>`}
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:20px; padding-top:14px; border-top:1px solid var(--border);">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn" ${olderEntry ? `onclick="App.openJournalReaderModal('${this.esc(olderEntry.id)}')"` : 'disabled'}>← Starszy wpis</button>
+              <button type="button" class="btn" ${newerEntry ? `onclick="App.openJournalReaderModal('${this.esc(newerEntry.id)}')"` : 'disabled'}>Nowszy wpis →</button>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="App.closeModal(); App.editJournalEntry('${this.esc(entry.date)}');">✏️ Edytuj ten dzień</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  setJournalYearFilter(yr) {
+    this.journalYearFilter = yr || 'all';
+    this.journalMonthFilter = 'all';
+    this.renderJournal();
+  },
+
+  setJournalMonthFilter(m) {
+    this.journalMonthFilter = m || 'all';
+    this.renderJournal();
+  },
+
+  setJournalSearchQuery(q) {
+    this.journalSearchQuery = String(q || '');
+    this.renderJournal();
+  },
+
+  clearJournalFilters() {
+    this.journalYearFilter = 'all';
+    this.journalMonthFilter = 'all';
+    this.journalSearchQuery = '';
+    this.renderJournal();
+  },
+
+  renderJournal() {
+    const root = document.getElementById('journalModuleRoot');
+    if (!root) return;
+
+    const today = this.today();
+    const selDate = (this.journalSelectedDate && /^\d{4}-\d{2}-\d{2}$/.test(this.journalSelectedDate))
+      ? this.journalSelectedDate
+      : today;
+    const entries = [...(Store.state.journalEntries || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const selEntry = entries.find(e => e && e.date === selDate) || null;
+    const selFmt = this.formatJournalFullDate(selDate);
+
+    const jc = Store.state.journalConfig || { enabled: true, activeDays: [0,1,2,3,4,5,6], startTime: '20:00', q: 2, roleId: 'r2', doneDates: [] };
+    const jTime = this.normalizeSawStartTime(jc.startTime);
+    const actDays = Array.isArray(jc.activeDays) ? jc.activeDays : [0,1,2,3,4,5,6];
+    const dowShort = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
+    const streak = this.getJournalStreak();
+    const curMonthPrefix = today.slice(0, 7);
+    const thisMonthCount = entries.filter(e => e && String(e.date || '').startsWith(curMonthPrefix)).length;
+    const isOnMatrix = (Store.state.tasks || []).some(t => t && t.isJournalTask);
+
+    // Dynamiczne lata i miesiące w archiwum
+    const yearCounts = new Map();
+    entries.forEach(e => {
+      if (!e || !e.date) return;
+      const y = e.date.slice(0, 4);
+      yearCounts.set(y, (yearCounts.get(y) || 0) + 1);
+    });
+    const years = [...yearCounts.keys()].sort((a, b) => b.localeCompare(a));
+    if (this.journalYearFilter !== 'all' && !years.includes(this.journalYearFilter)) {
+      this.journalYearFilter = 'all';
+    }
+
+    const monthsNom = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+    const monthSet = new Set();
+    entries.forEach(e => {
+      if (!e || !e.date) return;
+      if (this.journalYearFilter === 'all' || e.date.startsWith(this.journalYearFilter + '-')) {
+        monthSet.add(e.date.slice(5, 7));
+      }
+    });
+    const availableMonths = [...monthSet].sort((a, b) => b.localeCompare(a));
+
+    const filtered = entries.filter(e => {
+      if (!e || !e.date) return false;
+      if (this.journalYearFilter !== 'all' && !e.date.startsWith(this.journalYearFilter + '-')) return false;
+      if (this.journalMonthFilter !== 'all' && e.date.slice(5, 7) !== this.journalMonthFilter) return false;
+      if (this.journalSearchQuery.trim()) {
+        const fmt = this.formatJournalFullDate(e.date);
+        const hay = [e.date, fmt.full, e.awesome, e.improve, e.summary].filter(Boolean).join(' ');
+        if (!this.matchesQuery(hay, this.journalSearchQuery)) return false;
+      }
+      return true;
+    });
+
+    // Grupowanie przefiltrowanych wpisów po miesiącach (np. "2026-12" -> "Grudzień 2026")
+    const groups = [];
+    const groupMap = new Map();
+    filtered.forEach(e => {
+      const ym = e.date.slice(0, 7);
+      if (!groupMap.has(ym)) {
+        const fmt = this.formatJournalFullDate(e.date);
+        const g = { ym, label: fmt.monthYear, items: [] };
+        groupMap.set(ym, g);
+        groups.push(g);
+      }
+      groupMap.get(ym).items.push(e);
+    });
+
+    const isFiltered = Boolean(this.journalYearFilter !== 'all' || this.journalMonthFilter !== 'all' || this.journalSearchQuery.trim());
+
+    root.innerHTML = `
+      <div class="journal-wrap">
+        <!-- 1. NAGŁÓWEK I STATYSTYKI -->
+        <div class="journal-hero">
+          <div class="journal-hero-top">
+            <div>
+              <h2 style="font-size:1.3rem; font-weight:800;">📓 Twój Prywatny Dziennik</h2>
+              <p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px; line-height:1.5;">
+                Codziennie o <strong>${this.esc(jTime || 'początku dnia')}</strong> przypomnienie pojawia się w Twoich zadaniach — 3 pytania, które budują świadomość i dają świetną kronikę życia do poczytania za miesiąc czy rok.
+              </p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              ${!isOnMatrix ? `<button type="button" class="btn" onclick="App.spawnJournalTaskNow()">+ Wrzuć na Matrycę teraz</button>` : `<span class="journal-stat-pill" style="color:var(--emerald); background:var(--emerald-light); border-color:var(--emerald-border);">✓ Zadanie dziś na Matrycy</span>`}
+              <button type="button" class="btn ${this.journalShowConfig ? 'btn-primary' : ''}" onclick="App.toggleJournalConfigPanel()">⚙️ Ustawienia (${this.esc(jTime || 'brak godziny')})</button>
+            </div>
+          </div>
+
+          <div class="journal-stats-row">
+            <span class="journal-stat-pill">📚 Wpisów łącznie: <strong>${entries.length}</strong></span>
+            <span class="journal-stat-pill">🔥 Seria z rzędu: <strong>${streak} ${streak === 1 ? 'dzień' : 'dni'}</strong></span>
+            <span class="journal-stat-pill">🗓️ Ten miesiąc: <strong>${thisMonthCount}</strong></span>
+            <span class="journal-stat-pill">⏰ Wskakuje na Matrycę: <strong>${jc.enabled !== false ? (jTime ? `codziennie o ${this.esc(jTime)}` : 'od rana') : 'wyłączone'}</strong></span>
+          </div>
+
+          ${this.journalShowConfig ? `
+            <div class="journal-config-panel">
+              <div class="journal-config-grid">
+                <button type="button" class="btn ${jc.enabled !== false ? 'btn-primary' : ''}" style="padding:5px 11px; font-size:0.76rem;" onclick="App.toggleJournalEnabled()">
+                  ${jc.enabled !== false ? '🔔 Przypomnienie WŁ.' : '🔕 Przypomnienie WYŁ.'}
+                </button>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted);">⏰ Godzina:</label>
+                  <input type="time" class="input-clean" style="width:auto; padding:4px 8px; font-weight:700; font-size:0.78rem;" value="${this.esc(jTime)}" onchange="App.updateJournalStartTime(this.value)">
+                </div>
+                <div style="display:flex; align-items:center; gap:5px;">
+                  <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted);">Dni:</span>
+                  <div class="week-dots">
+                    ${dowShort.map((lbl, idx) => `
+                      <button type="button" class="dot-btn ${actDays.includes(idx) ? 'done' : ''}" onclick="App.toggleJournalActiveDay(${idx})">${lbl}</button>
+                    `).join('')}
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:700;" onchange="App.setJournalQ(this.value)">
+                    <option value="1" ${(jc.q || 2) === 1 ? 'selected' : ''}>🔥 Q1</option>
+                    <option value="2" ${(jc.q || 2) === 2 ? 'selected' : ''}>💎 Q2</option>
+                    <option value="3" ${(jc.q || 2) === 3 ? 'selected' : ''}>⚡ Q3</option>
+                    <option value="4" ${(jc.q || 2) === 4 ? 'selected' : ''}>🗑️ Q4</option>
+                  </select>
+                  <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:600;" onchange="App.setJournalRole(this.value)">
+                    ${Store.state.roles.map(r => `<option value="${r.id}" ${jc.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- 2. FORMULARZ 3 PYTAŃ NA WYBRANY DZIEŃ -->
+        <div class="journal-writer-card">
+          <div class="journal-writer-head">
+            <div>
+              <h3 style="font-size:1.05rem; font-weight:800;">
+                ${selEntry ? `✏️ Edycja wpisu — ${this.esc(selFmt.full)}` : `✍️ Wpis na dzień — ${this.esc(selFmt.full)}`}
+              </h3>
+              <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+                ${selEntry ? 'Ten dzień ma już zapisany wpis — możesz go spokojnie dopisać lub poprawić.' : 'Odpowiedz szczerze sam przed sobą na 3 pytania poniżej.'}
+              </p>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <input type="date" class="input-clean" style="width:auto; font-weight:700;" value="${this.esc(selDate)}" onchange="App.selectJournalDate(this.value)">
+              ${selDate !== today ? `<button type="button" class="btn" style="padding:6px 10px; font-size:0.76rem;" onclick="App.selectJournalDate('${today}')">Dzisiaj</button>` : ''}
+            </div>
+          </div>
+
+          <form onsubmit="event.preventDefault(); App.submitJournalForm(this);" class="journal-q-stack">
+            <input type="hidden" name="journalDate" value="${this.esc(selDate)}">
+
+            <div class="journal-q-block q-awesome">
+              <label class="journal-q-label" for="journalAwesomeInput">🔥 1. Co dzisiaj zrobiłem zajebiście?</label>
+              <textarea id="journalAwesomeInput" name="awesome" class="journal-textarea" placeholder="Z czego jesteś dziś naprawdę dumny? Co dowiozłeś, mimo że nie było łatwo?">${this.esc(selEntry ? selEntry.awesome : '')}</textarea>
+            </div>
+
+            <div class="journal-q-block q-improve">
+              <label class="journal-q-label" for="journalImproveInput">🚀 2. Co mógłbym zrobić lepiej, żeby było zajebiście?</label>
+              <textarea id="journalImproveInput" name="improve" class="journal-textarea" placeholder="Co jutro warto zmienić, wyciąć lub zrobić z większą energią i spokojem?">${this.esc(selEntry ? selEntry.improve : '')}</textarea>
+            </div>
+
+            <div class="journal-q-block q-summary">
+              <label class="journal-q-label" for="journalSummaryInput">📝 3. Krótki opis dnia</label>
+              <textarea id="journalSummaryInput" name="summary" class="journal-textarea" placeholder="Jak minął ten dzień — najważniejsze zdarzenia, rozmowy, nastrój i przemyślenia...">${this.esc(selEntry ? selEntry.summary : '')}</textarea>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; align-items:center; gap:10px; flex-wrap:wrap; margin-top:4px;">
+              <button type="submit" class="btn btn-primary" style="padding:10px 22px; font-size:0.9rem;">
+                💾 ${selEntry ? 'Zaktualizuj wpis w Dzienniku' : 'Zapisz w Dzienniku & Odhacz dziś'}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 3. ARCHIWUM DZIENNIKA (PRZYJEMNE DO CZYTANIA PO LATACH) -->
+        <div class="journal-archive-section">
+          <div class="section-head" style="margin-bottom:14px;">
+            <div>
+              <h2 style="font-size:1.15rem;">📖 Archiwum Dziennika (${entries.length})</h2>
+              <p style="font-size:0.8rem; color:var(--text-muted);">Twoja prywatna kronika dni — przeszukuj po wspomnieniach, filtruj po latach i wracaj do swoich wpisów w wygodnym widoku czytania.</p>
+            </div>
+          </div>
+
+          <div class="filter-toolbar" style="margin-bottom:12px;">
+            <input type="search" id="journalSearchInput" class="input-clean filter-search-input"
+              placeholder="🔍 Szukaj w odpowiedziach lub dacie..." value="${this.esc(this.journalSearchQuery)}"
+              oninput="App.setJournalSearchQuery(this.value)">
+            ${availableMonths.length ? `
+              <select class="input-clean filter-select" onchange="App.setJournalMonthFilter(this.value)">
+                <option value="all">Wszystkie miesiące</option>
+                ${availableMonths.map(mm => {
+                  const mName = monthsNom[Math.max(0, (parseInt(mm, 10) || 1) - 1)];
+                  return `<option value="${mm}" ${this.journalMonthFilter === mm ? 'selected' : ''}>${mName}</option>`;
+                }).join('')}
+              </select>
+            ` : ''}
+            <span class="filter-count-label">${isFiltered ? `${filtered.length} z ${entries.length}` : `${entries.length} wpisów`}</span>
+            ${isFiltered ? `<button type="button" class="btn filter-clear-btn" onclick="App.clearJournalFilters()">✕ Wyczyść</button>` : ''}
+          </div>
+
+          ${years.length > 0 ? `
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px;">
+              <button type="button" class="btn ${this.journalYearFilter === 'all' ? 'btn-primary' : ''}" style="padding:5px 12px; font-size:0.78rem;" onclick="App.setJournalYearFilter('all')">
+                Wszystkie (${entries.length})
+              </button>
+              ${years.map(yr => `
+                <button type="button" class="btn ${this.journalYearFilter === yr ? 'btn-primary' : ''}" style="padding:5px 12px; font-size:0.78rem;" onclick="App.setJournalYearFilter('${yr}')">
+                  ${yr} (${yearCounts.get(yr)})
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${groups.length ? groups.map(grp => `
+            <div class="journal-month-heading">
+              <span>📅 ${this.esc(grp.label)}</span>
+              <span>${grp.items.length} ${grp.items.length === 1 ? 'wpis' : (grp.items.length < 5 ? 'wpisy' : 'wpisów')}</span>
+            </div>
+            <div class="journal-entries-list">
+              ${grp.items.map(e => {
+                const fmt = this.formatJournalFullDate(e.date);
+                return `
+                  <article class="journal-entry-card">
+                    <div class="journal-entry-head">
+                      <div class="journal-date-badge">
+                        <span class="journal-date-day">${this.esc(fmt.dayNum)}</span>
+                        <div class="journal-date-text">
+                          <span class="journal-date-title">${this.esc(fmt.full)}</span>
+                          <span class="journal-date-sub">${this.esc(e.date)}${e.date === today ? ' · Dzisiaj' : ''}</span>
+                        </div>
+                      </div>
+                      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                        <button type="button" class="btn" style="padding:4px 10px; font-size:0.76rem;" onclick="App.openJournalReaderModal('${this.esc(e.id)}')">📖 Czytaj</button>
+                        <button type="button" class="btn" style="padding:4px 10px; font-size:0.76rem;" onclick="App.editJournalEntry('${this.esc(e.date)}')">✏️ Edytuj</button>
+                        <button type="button" class="btn" style="padding:4px 8px; font-size:0.76rem;" onclick="App.deleteJournalEntry('${this.esc(e.id)}')" title="Usuń wpis">✕</button>
+                      </div>
+                    </div>
+
+                    <div class="journal-answers-grid">
+                      <div class="journal-answer-box q-awesome">
+                        <div class="journal-answer-q">🔥 Co dzisiaj zrobiłem zajebiście?</div>
+                        ${e.awesome
+                          ? `<div class="journal-answer-body">${this.esc(e.awesome)}</div>`
+                          : `<div class="journal-answer-empty">—</div>`}
+                      </div>
+                      <div class="journal-answer-box q-improve">
+                        <div class="journal-answer-q">🚀 Co mógłbym zrobić lepiej, żeby było zajebiście?</div>
+                        ${e.improve
+                          ? `<div class="journal-answer-body">${this.esc(e.improve)}</div>`
+                          : `<div class="journal-answer-empty">—</div>`}
+                      </div>
+                      <div class="journal-answer-box q-summary">
+                        <div class="journal-answer-q">📝 Krótki opis dnia</div>
+                        ${e.summary
+                          ? `<div class="journal-answer-body">${this.esc(e.summary)}</div>`
+                          : `<div class="journal-answer-empty">—</div>`}
+                      </div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          `).join('') : `
+            <div style="padding:26px 12px; text-align:center; color:var(--text-dim); font-size:0.86rem;">
+              ${entries.length ? 'Brak wpisów pasujących do wybranych filtrów.' : 'Twoje archiwum Dziennika jest jeszcze puste — dodaj swój pierwszy wpis powyżej!'}
+            </div>
+          `}
+        </div>
       </div>
     `;
   },
@@ -8476,6 +9291,7 @@ const App = {
     this.renderMeals();
     this.renderBooks();
     this.renderPeople();
+    this.renderJournal();
     this.renderSaw();
     this.renderGoals();
     this.renderMind();
