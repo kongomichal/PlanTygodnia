@@ -9396,29 +9396,42 @@ const App = {
     try { authActive = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
     const waitingForFirstCloudPull = authActive && window.Sync && !window.Sync.initialSyncComplete;
 
+    const runSafe = (name, fn) => {
+      try {
+        fn();
+      } catch (err) {
+        console.error(`[renderAll:${name}]`, err);
+      }
+    };
+
     if (!this._processingReminders && !waitingForFirstCloudPull) {
       this._processingReminders = true;
-      this.processDueReminders();
-      this._processingReminders = false;
+      try {
+        this.processDueReminders();
+      } catch (err) {
+        console.error('[renderAll:processDueReminders]', err);
+      } finally {
+        this._processingReminders = false;
+      }
     }
-    this.renderYearSelect();
-    this.renderIcon();
-    this.renderWelcome();
-    this.renderQuickPad();
-    this.renderMatrix();
-    this.renderRollingWeek();
-    this.renderRollingWorkWeek();
-    this.renderCalendar();
-    this.renderWorkCalendar();
-    this.renderMeals();
-    this.renderBooks();
-    this.renderPeople();
-    this.renderJournal();
-    this.renderSaw();
-    this.renderGoals();
-    this.renderMind();
-    this.renderArchive();
-    this.renderLater();
+    runSafe('yearSelect', () => this.renderYearSelect());
+    runSafe('icon', () => this.renderIcon());
+    runSafe('welcome', () => this.renderWelcome());
+    runSafe('quickPad', () => this.renderQuickPad());
+    runSafe('matrix', () => this.renderMatrix());
+    runSafe('rollingWeek', () => this.renderRollingWeek());
+    runSafe('rollingWorkWeek', () => this.renderRollingWorkWeek());
+    runSafe('calendar', () => this.renderCalendar());
+    runSafe('workCalendar', () => this.renderWorkCalendar());
+    runSafe('meals', () => this.renderMeals());
+    runSafe('books', () => this.renderBooks());
+    runSafe('people', () => this.renderPeople());
+    runSafe('journal', () => this.renderJournal());
+    runSafe('saw', () => this.renderSaw());
+    runSafe('goals', () => this.renderGoals());
+    runSafe('mind', () => this.renderMind());
+    runSafe('archive', () => this.renderArchive());
+    runSafe('later', () => this.renderLater());
   }
 };
 

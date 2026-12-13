@@ -16,6 +16,7 @@ const Sync = {
   saveTimer: null,
   _initialized: false,
   lastCloudData: null,
+  lastError: null,
   status: 'idle', // 'idle' | 'saving' | 'synced' | 'error' | 'syncing'
 
   init() {
@@ -197,54 +198,87 @@ const Sync = {
     if (!this.db) return;
     this.detachUserDoc();
 
+    this.lastError = null;
     this.setStatus('syncing');
     const docRef = this.db.collection('users').doc(this.PRIMARY_DOC_ID);
     let isFirstServerSnap = true;
     clearTimeout(this._cacheFallbackTimer);
 
-    // Jeśli urządzenie jest całkowicie offline przez >4s, odblokuj pracę na pamięci lokalnej
+    // Jeśli onSnapshot utknie (np. na fromCache lub połączeniu WebChannel) po 3.5s, spróbuj aktywnie pobrać dokument z serwera;
+    // w razie błędu (np. permission-denied / brak sieci) odblokuj widok lokalny i pokaż dokładny komunikat zamiast wiecznego "Synchronizacja..."
     this._cacheFallbackTimer = setTimeout(() => {
-      if (!this.initialSyncComplete) {
-        this.initialSyncComplete = true;
-        if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
-      }
-    }, 4000);
-
-    this.unsubscribeSnapshot = docRef.onSnapshot({ includeMetadataChanges: true }, docSnap => {
-      const fromCache = Boolean(docSnap.metadata && docSnap.metadata.fromCache);
-      const hasPendingWrites = Boolean(docSnap.metadata && docSnap.metadata.hasPendingWrites);
-
-      // Ignoruj lokalne echo trwającego zapisu z tego samego urządzenia
-      if (hasPendingWrites && this.pushing) return;
-
-      // Na starcie (szczególnie na telefonie) poczekaj na odpowiedź z SERWERA,
-      // aby stary lokalny cache IndexedDB nie przywrócił odklikanych na komputerze zadań!
-      if (fromCache && isFirstServerSnap) {
-        return;
-      }
-
-      clearTimeout(this._cacheFallbackTimer);
-      const first = isFirstServerSnap;
-      isFirstServerSnap = false;
-
-      if (docSnap.exists) {
-        const cloudData = docSnap.data();
-        if (cloudData && Array.isArray(cloudData.tasks)) {
-          this.applyRemote(cloudData, first);
+      if (this.initialSyncComplete) return;
+      docRef.get({ source: 'server' }).then(docSnap => {
+        if (this.initialSyncComplete) return;
+        isFirstServerSnap = false;
+        if (docSnap && docSnap.exists) {
+          const cloudData = docSnap.data();
+          if (cloudData && Array.isArray(cloudData.tasks)) {
+            this.applyRemote(cloudData, true);
+          } else {
+            this.initialSyncComplete = true;
+            this.pushToCloud();
+          }
         } else {
           this.initialSyncComplete = true;
           this.pushToCloud();
         }
-      } else {
-        // Pierwsze logowanie użytkownika: wyślij aktualny stan do chmury
+      }).catch(err => {
+        if (this.initialSyncComplete) return;
+        this.lastError = (err && err.code ? `${err.code}: ` : '') + (err && err.message ? err.message : String(err || 'Błąd połączenia z Firestore'));
+        console.warn('Timeout / błąd fallbacku get(server):', err);
         this.initialSyncComplete = true;
-        this.pushToCloud();
+        this.setStatus('error');
+        if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
+      });
+    }, 3500);
+
+    this.unsubscribeSnapshot = docRef.onSnapshot({ includeMetadataChanges: true }, docSnap => {
+      try {
+        const fromCache = Boolean(docSnap.metadata && docSnap.metadata.fromCache);
+        const hasPendingWrites = Boolean(docSnap.metadata && docSnap.metadata.hasPendingWrites);
+
+        // Ignoruj lokalne echo trwającego zapisu z tego samego urządzenia
+        if (hasPendingWrites && this.pushing) return;
+
+        // Na starcie (szczególnie na telefonie) poczekaj na odpowiedź z SERWERA,
+        // aby stary lokalny cache IndexedDB nie przywrócił odklikanych na komputerze zadań!
+        if (fromCache && isFirstServerSnap) {
+          return;
+        }
+
+        clearTimeout(this._cacheFallbackTimer);
+        const first = isFirstServerSnap;
+        isFirstServerSnap = false;
+
+        if (docSnap.exists) {
+          const cloudData = docSnap.data();
+          if (cloudData && Array.isArray(cloudData.tasks)) {
+            this.applyRemote(cloudData, first);
+          } else {
+            this.initialSyncComplete = true;
+            this.pushToCloud();
+          }
+        } else {
+          // Pierwsze logowanie użytkownika: wyślij aktualny stan do chmury
+          this.initialSyncComplete = true;
+          this.pushToCloud();
+        }
+      } catch (cbErr) {
+        clearTimeout(this._cacheFallbackTimer);
+        console.error('Błąd przetwarzania danych z Firestore:', cbErr);
+        this.lastError = (cbErr && cbErr.message) ? cbErr.message : String(cbErr);
+        this.initialSyncComplete = true;
+        this.setStatus('error');
+        if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
       }
     }, err => {
       clearTimeout(this._cacheFallbackTimer);
       console.error('Błąd Firestore onSnapshot:', err);
+      this.lastError = (err && err.code ? `${err.code}: ` : '') + (err && err.message ? err.message : String(err || 'Błąd Firestore'));
       this.initialSyncComplete = true;
       this.setStatus('error');
+      if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
     });
   },
 
@@ -272,6 +306,7 @@ const Sync = {
           this.applyRemote(cloudData, true);
         }
       } else {
+        this.lastError = null;
         this.setStatus('synced');
       }
     } catch (err) {
@@ -283,6 +318,7 @@ const Sync = {
         }, retryCount === 0 ? 1200 : 2800);
       } else {
         console.warn('Błąd pullFromCloud:', err);
+        this.lastError = (err && err.code ? `${err.code}: ` : '') + (err && err.message ? err.message : String(err));
         this.setStatus('error');
       }
     }
@@ -342,6 +378,7 @@ const Sync = {
       this.pushToCloud();
     } else {
       this.dirty = false;
+      this.lastError = null;
       store.markUnsynced(false);
       this.setStatus('synced');
     }
@@ -438,6 +475,7 @@ const Sync = {
       if (store.editGeneration === txGen && !this.pushAgain) {
         store.markUnsynced(false);
         this.dirty = false;
+        this.lastError = null;
         this.setStatus('synced');
       } else {
         this.pushAgain = false;
@@ -451,6 +489,7 @@ const Sync = {
       const needRetry = this.pushAgain;
       this.pushAgain = false;
       console.error('Błąd zapisu do Firestore:', err);
+      this.lastError = (err && err.code ? `${err.code}: ` : '') + (err && err.message ? err.message : String(err));
       this.setStatus('error');
       if (needRetry) {
         setTimeout(() => this.pushToCloud(), 2000);
@@ -816,12 +855,22 @@ const Sync = {
 
     if (this.user) {
       // Widok zalogowanego użytkownika
+      const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const name = this.user.displayName || 'Użytkownik';
       const email = this.user.email || '';
+      const uid = this.user.uid || '';
       const photo = this.user.photoURL;
 
       const store = (typeof Store !== 'undefined' ? Store : window.Store);
       const backups = store && typeof store.getLocalBackups === 'function' ? store.getLocalBackups() : [];
+      const modalLabels = {
+        synced: `🟢 Dane zsynchronizowane w czasie rzeczywistym ${this.lastSyncedAt ? '(' + this.lastSyncedAt + ')' : ''}`,
+        saving: '🟡 Zapisywanie zmian w chmurze...',
+        syncing: '🔄 Pobieranie najnowszych danych z chmury...',
+        error: '🔴 Błąd połączenia lub brak uprawnień Firestore (dane zapisane lokalnie)',
+        idle: '⚪ Połączono'
+      };
+      const isPermErr = this.lastError && /permission|unauthenticated/i.test(this.lastError);
 
       root.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
@@ -833,18 +882,25 @@ const Sync = {
 
             <div style="display:flex; flex-direction:column; gap:14px;">
               <div style="display:flex; align-items:center; gap:14px; padding:14px; background:var(--surface-alt); border-radius:var(--radius-md); border:1px solid var(--border);">
-                ${photo ? `<img src="${photo}" style="width:44px; height:44px; border-radius:50%; object-fit:cover;">` : `<div style="width:44px; height:44px; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.1rem;">${(name[0]||'U').toUpperCase()}</div>`}
+                ${photo ? `<img src="${esc(photo)}" style="width:44px; height:44px; border-radius:50%; object-fit:cover;">` : `<div style="width:44px; height:44px; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:1.1rem;">${esc((name[0]||'U').toUpperCase())}</div>`}
                 <div style="flex:1; min-width:0;">
-                  <div style="font-weight:700; font-size:0.95rem; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${name}</div>
-                  <div style="font-size:0.78rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${email}</div>
+                  <div style="font-weight:700; font-size:0.95rem; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(name)}</div>
+                  <div style="font-size:0.78rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(email)}</div>
+                  <div style="font-size:0.7rem; color:var(--text-dim); font-family:monospace; word-break:break-all; margin-top:2px;">UID: ${esc(uid)}</div>
                 </div>
               </div>
 
               <div style="padding:14px; background:var(--surface-alt); border-radius:var(--radius-md); border:1px solid var(--border);">
                 <div style="font-size:0.82rem; font-weight:800; margin-bottom:4px;">Status synchronizacji między urządzeniami:</div>
                 <div id="syncModalStatusLabel" style="font-size:0.83rem; color:var(--text-main); font-weight:700;">
-                  ${this.status === 'synced' ? `🟢 Dane zsynchronizowane w czasie rzeczywistym ${this.lastSyncedAt ? '(' + this.lastSyncedAt + ')' : ''}` : this.status === 'saving' ? '🟡 Zapisywanie zmian...' : '⚪ Połączono'}
+                  ${modalLabels[this.status] || '⚪ Połączono'}
                 </div>
+                ${this.lastError ? `
+                  <div style="margin-top:8px; padding:9px 11px; border-radius:var(--radius-sm); background:var(--crimson-light); border:1px solid rgba(220,38,38,0.3); font-size:0.75rem; color:var(--crimson);">
+                    <strong>Szczegóły błędu:</strong> ${esc(this.lastError)}
+                    ${isPermErr ? `<div style="margin-top:4px; color:var(--text-main);">Sprawdź w Firebase Console → Firestore → Rules, czy dopuszczasz dokładnie Twój e-mail (<code>${esc(email)}</code>) lub UID (<code>${esc(uid)}</code>) do ścieżki <code>/users/plan_v2_main</code>.</div>` : ''}
+                  </div>
+                ` : ''}
                 <p style="font-size:0.76rem; color:var(--text-muted); margin-top:6px;">
                   Telefon i komputer korzystają z transakcyjnego scalania danych — jedno urządzenie nigdy nie nadpisuje postępów z drugiego.
                 </p>

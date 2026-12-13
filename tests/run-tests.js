@@ -1358,6 +1358,42 @@ test('Plan tygodnia + cele: 4 interaktywne podzadania na karcie Matrycy, odkliki
   assert.strictEqual(ctx.Store.sig(reNorm), ctx.Store.sig(ctx.Store.merge(reNorm, reNorm)));
 });
 
+// 29. Odporność synchronizacji i renderowania (brak zawieszania na "Synchronizacja...", diagnostyka permission-denied) (v21.7)
+test('Odporność Store.normalizeState, izolacja renderAll oraz diagnostyka Sync przy permission-denied', () => {
+  const ctx = createSandbox();
+  ctx.document.readyState = 'complete';
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/sync.js'), 'utf8'), ctx, { filename: 'js/sync.js' });
+
+  // 1. Null/śmieciowe wpisy w tasks i saw nie wywracają normalizeState
+  const dirty = ctx.Seed.build();
+  delete dirty._isSeedOnly;
+  delete dirty.restoredDefaultSawV135;
+  dirty.tasks = [null, { id: 't_ok', title: 'Zadanie widoczne', roleId: 'r1', q: 1, scheduledDate: ctx.App.today() }, 'bad'];
+  dirty.saw = [null, { id: 's_ok', title: 'Plan tygodnia + cele' }];
+  const norm = ctx.Store.normalizeState(dirty);
+  ctx.Store.state = norm;
+  ctx.Store.rebaseline();
+  assert.ok(norm.tasks.some(t => t.id === 't_ok'));
+
+  // 2. Błąd w jednym z pobocznych widoków NIE zatrzymuje renderMatrix()
+  ctx.App.renderArchive = () => { throw new Error('Symulowany błąd archiwum'); };
+  ctx.App.renderAll();
+  const matrixHtml = ctx._elements.get('matrixGrid').innerHTML;
+  assert.ok(matrixHtml.includes('Zadanie widoczne'), 'Matryca powinna wyrenderować zadania mimo błędu w innym module');
+
+  // 3. Diagnostyka Sync pokazuje dokładny UID, e-mail i błąd permission-denied, a po udanym applyRemote czyści błąd
+  ctx.Sync.user = { email: 'test@example.com', uid: 'UID_TEST_123', displayName: 'Michał' };
+  ctx.Sync.status = 'error';
+  ctx.Sync.lastError = 'permission-denied: Missing or insufficient permissions.';
+  ctx.Sync.openAuthModal();
+  const modalHtml = ctx._elements.get('modalRoot').innerHTML;
+  assert.ok(modalHtml.includes('UID_TEST_123') && modalHtml.includes('permission-denied'));
+
+  ctx.Sync.applyRemote(norm, true);
+  assert.strictEqual(ctx.Sync.lastError, null);
+  assert.strictEqual(ctx.Sync.status, 'synced');
+});
+
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
 if (failed > 0) {
   process.exit(1);

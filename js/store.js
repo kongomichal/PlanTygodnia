@@ -93,6 +93,7 @@ const Store = {
     });
     const todayStr = (typeof D !== 'undefined' && D.today) ? D.today() : new Date().toISOString().slice(0, 10);
     if (!Array.isArray(s.tasks)) s.tasks = [];
+    s.tasks = s.tasks.filter(t => t && typeof t === 'object');
     s.tasks.forEach(t => {
       if (!t || typeof t !== 'object') return;
       if (!t.scheduledDate) {
@@ -118,13 +119,14 @@ const Store = {
         ...(w.updatedAt ? { updatedAt: Number(w.updatedAt) } : {})
       }));
     if (!Array.isArray(s.saw)) s.saw = def.saw;
+    s.saw = s.saw.filter(x => x && typeof x === 'object');
     // Jeśli przed wprowadzeniem potwierdzenia usunięto domyślny Spacer lub Dziennik — przywróć je z niskim znacznikiem czasu (1), aby nie nadpisywały chmury
     if (!s.restoredDefaultSawV135) {
-      if (!s.saw.some(x => /spacer/i.test(x.title))) {
+      if (!s.saw.some(x => x && /spacer/i.test(x.title || ''))) {
         delete s.deleted['saw:s1'];
         s.saw.unshift({ id: 's1', title: '🚶‍♂️ Wyjście na spacer', roleId: 'r1', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], doneDays: [], dismissedDays: [], startDate: todayStr, spawnedDates: [], createdAt: 1, updatedAt: 1 });
       }
-      if (!s.saw.some(x => /dziennik/i.test(x.title))) {
+      if (!s.saw.some(x => x && /dziennik/i.test(x.title || ''))) {
         delete s.deleted['saw:s2'];
         s.saw.splice(1, 0, { id: 's2', title: '📓 Pisanie dziennika', roleId: 'r2', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], doneDays: [], dismissedDays: [], startDate: todayStr, spawnedDates: [], createdAt: 1, updatedAt: 1 });
       }
