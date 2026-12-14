@@ -1394,6 +1394,49 @@ test('Odporność Store.normalizeState, izolacja renderAll oraz diagnostyka Sync
   assert.strictEqual(ctx.Sync.status, 'synced');
 });
 
+// 30. Jednorazowy import harmonogramu nauki, licencjatu i projektu (15.12.2026 - 18.01.2027) w Q1 / r2 (v21.8)
+test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), brak duplikatów i Store.merge', () => {
+  const ctx = createSandbox();
+  const raw = ctx.Seed.build();
+  delete raw._isSeedOnly;
+  raw.reminders = [];
+  raw.tasks = [];
+
+  ctx.Store.state = ctx.Store.normalizeState(raw);
+  ctx.Store.rebaseline();
+
+  const didImport = ctx.App.ensureImportedStudyPlanJan2027();
+  assert.strictEqual(didImport, true);
+  assert.strictEqual(ctx.Store.state.studyPlanJan2027ImportedV1, true);
+  assert.strictEqual(ctx.Store.state.reminders.length, 23, 'Powinny zostać dodane dokładnie 23 przypomnienia');
+
+  // Wszystkie w roli r2 (Umysł & Studia) i ćwiartce Q1, od 2026-12-15 do 2027-01-18, z wolnymi Świętami i Sylwestrem
+  ctx.Store.state.reminders.forEach(r => {
+    assert.strictEqual(r.roleId, 'r2', `Rola przypomnienia ${r.id} musi być r2`);
+    assert.strictEqual(r.q, 1, `Ćwiartka przypomnienia ${r.id} musi być Q1`);
+    assert.ok(r.date >= '2026-12-15' && r.date <= '2027-01-18');
+    assert.ok(!['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-31', '2027-01-01'].includes(r.date), 'Święta i Nowy Rok powinny być wolne');
+  });
+
+  // Ponowne wywołanie nie tworzy duplikatów
+  const didImportAgain = ctx.App.ensureImportedStudyPlanJan2027();
+  assert.strictEqual(didImportAgain, false);
+  assert.strictEqual(ctx.Store.state.reminders.length, 23);
+
+  // Usunięcie jednego wpisu i synchronizacja z drugim urządzeniem nie przywraca go i zachowuje flagę
+  const removedId = 'c_study_2027_05';
+  ctx.Store.state.reminders = ctx.Store.state.reminders.filter(r => r.id !== removedId);
+  ctx.App.save();
+
+  const phone = ctx.Seed.build();
+  delete phone._isSeedOnly;
+  const merged = ctx.Store.merge(ctx.Store.state, phone);
+  assert.strictEqual(merged.studyPlanJan2027ImportedV1, true);
+  assert.strictEqual(merged.reminders.some(r => r.id === removedId), false, 'Usunięty wpis harmonogramu nie może wrócić po merge');
+  assert.strictEqual(merged.reminders.length, 22);
+  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
+});
+
 console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
 if (failed > 0) {
   process.exit(1);

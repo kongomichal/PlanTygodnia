@@ -30,6 +30,7 @@ const App = {
       try { authAct = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
       if (!(authAct && window.Sync && !window.Sync.initialSyncComplete)) {
         this.ensureImportedBooks();
+        this.ensureImportedStudyPlanJan2027();
       }
       this.renderAll();
     });
@@ -52,6 +53,7 @@ const App = {
     try { authActiveInit = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
     if (!(authActiveInit && window.Sync && !window.Sync.initialSyncComplete)) {
       this.ensureImportedBooks();
+      this.ensureImportedStudyPlanJan2027();
     }
     this.renderAll();
 
@@ -6158,6 +6160,82 @@ const App = {
       return changed;
     } finally {
       this._importingBooksGuard = false;
+    }
+  },
+
+  STUDY_PLAN_JAN_2027_SEED: [
+    { id: 'c_study_2027_01', date: '2026-12-15', title: '📚 Licencjat (teoria): plan rozdziału, literatura + strony 1–1,5', note: 'Cel na 3.01: 8 stron teorii. Zbierz 5–7 źródeł, ułóż podpunkty i napisz pierwsze 1,5 strony.' },
+    { id: 'c_study_2027_02', date: '2026-12-16', title: '📚 Licencjat (teoria): napisanie stron 1,5–3', note: 'Spokojny blok 60–90 min pisania bez poprawiania stylistyki w trakcie.' },
+    { id: 'c_study_2027_03', date: '2026-12-18', title: '📚 Licencjat (teoria): napisanie stron 3–4,5', note: 'Połowa rozdziału teoretycznego za Tobą.' },
+    { id: 'c_study_2027_04', date: '2026-12-20', title: '📚 Licencjat (teoria): napisanie stron 4,5–6', note: 'Uzupełnij kolejną część teorii i zaznacz przypisy w tekście.' },
+    { id: 'c_study_2027_05', date: '2026-12-22', title: '📚 Licencjat (teoria): napisanie stron 6–8 (domknięcie szkicu przed Świętami)', note: 'Domknij 8 stron surowego tekstu — dzięki temu Święta (24–26.12) masz z czystą głową.' },
+    { id: 'c_study_2027_06', date: '2026-12-27', title: '💼 Projekt: Dobór pracowników — 1 pełny dzień na wykonanie całości', note: 'Dedykowany 1 dzień na cały projekt (tydzień bufora przed terminem 3.01).' },
+    { id: 'c_study_2027_07', date: '2026-12-29', title: '📚 Licencjat (teoria): korekta, przypisy, bibliografia i formatowanie (8 stron)', note: 'Sprawdź spójność, czcionkę, marginesy, przypisy i wygeneruj czystą wersję gotową do oddania.' },
+    { id: 'c_study_2027_08', date: '2027-01-02', title: '✅ Przegląd finałowy przed 3.01: 8 str. teorii + projekt Dobór pracowników', note: 'Krótkie 30 min: sprawdź pliki PDF/DOCX i wyślij lub przygotuj do oddania na 3.01.' },
+    { id: 'c_study_2027_09', date: '2027-01-04', title: '📖 Nauka — Psychologia pracy i organizacji (cz. 1/2)', note: 'Zbierz notatki/slajdy, przerób pierwszą połowę materiału i wynotuj kluczowe pojęcia (kolokwium 16.01).' },
+    { id: 'c_study_2027_10', date: '2027-01-05', title: '📖 Nauka — Techniki komunikacji (cz. 1/2)', note: 'Przerób pierwszą połowę materiału: modele, bariery, aktywne słuchanie (kolokwium 16.01).' },
+    { id: 'c_study_2027_11', date: '2027-01-06', title: '📖 Nauka — Psychologia pracy i organizacji (cz. 2/2)', note: 'Dokończ drugą połowę materiału i zrób krótką listę pytań powtórkowych (kolokwium 16.01).' },
+    { id: 'c_study_2027_12', date: '2027-01-07', title: '📖 Nauka — Dobór pracowników (cz. 1/2)', note: 'Przerób pierwszą połowę materiału — wykorzystaj świeżą wiedzę z projektu z 27.12 (kolokwium 16.01).' },
+    { id: 'c_study_2027_13', date: '2027-01-08', title: '📖 Nauka — Mediacje w prawie (cz. 1/2)', note: 'Ucz się z wyprzedzeniem, żeby w sobotę 16.01 po 3 kolokwiach mieć już tylko lekką powtórkę (kolokwium 17.01).' },
+    { id: 'c_study_2027_14', date: '2027-01-09', title: '📖 Nauka — Techniki komunikacji (cz. 2/2) + rozgrzewka z Logiki', note: 'Dokończ Techniki komunikacji oraz przejrzyj przez 30 min podstawowe zadania z Logiki.' },
+    { id: 'c_study_2027_15', date: '2027-01-10', title: '📖 Nauka — Dobór pracowników (cz. 2/2)', note: 'Dokończ materiał i zrób podsumowanie najważniejszych metod rekrutacji i selekcji (kolokwium 16.01).' },
+    { id: 'c_study_2027_16', date: '2027-01-11', title: '📖 Nauka — Mediacje w prawie (cz. 2/2)', note: 'Dokończ drugą połowę materiału, zasady i procedury mediacji (kolokwium 17.01).' },
+    { id: 'c_study_2027_17', date: '2027-01-12', title: '🧠 Nauka — Logika (cz. 1/3: krótki blok zadań)', note: 'Lżejszy blok (45–60 min), bo dziś masz też projekt z psychologii — przerób podstawowe schematy logiczne.' },
+    { id: 'c_study_2027_18', date: '2027-01-13', title: '🔁 Powtórka aktywna: Psychologia pracy + Dobór pracowników', note: 'Bez bezmyślnego czytania: odpowiadaj z pamięci na pytania z obu przedmiotów (kolokwium 16.01).' },
+    { id: 'c_study_2027_19', date: '2027-01-14', title: '🔁 Powtórka aktywna: Techniki komunikacji + Logika (cz. 2/3)', note: 'Przepytaj się z Technik komunikacji + 45 min rozwiązywania zadań z Logiki.' },
+    { id: 'c_study_2027_20', date: '2027-01-15', title: '⚡ Szybka powtórka finałowa przed sobotą (3 kolokwia) + odpoczynek', note: 'Krótki przegląd najtrudniejszych haseł z Komunikacji, Doboru i Psychologii — bez zarywania nocy!' },
+    { id: 'c_study_2027_21', date: '2027-01-16', title: '⚖️ Wieczorna lekka powtórka: Mediacje w prawie (1h przed niedzielą)', note: 'Po 3 kolokwiach zrób przerwę, a wieczorem spokojnie przejrzyj notatki z Mediacji na jutrzejsze kolokwium (17.01).' },
+    { id: 'c_study_2027_22', date: '2027-01-17', title: '🧠 Nauka — Logika (cz. 3/3: zadania i przykłady egzaminacyjne)', note: 'Po kolokwium z Mediacji przećwicz główne typy zadań z Logiki (kolokwium 19.01).' },
+    { id: 'c_study_2027_23', date: '2027-01-18', title: '⚡ Logika — dzień finałowej praktyki przed kolokwium (19.01)', note: 'Rozwiąż jeszcze raz najtrudniejsze zadania i powtórz prawa/reguły — gotowe na 19.01!' }
+  ],
+
+  ensureImportedStudyPlanJan2027() {
+    if (!Store.state || this._importingStudyPlanGuard) return false;
+    if (Store.state._isSeedOnly && typeof window !== 'undefined' && window.Sync && !window.Sync.user) return false;
+    if (Store.state.studyPlanJan2027ImportedV1) return false;
+
+    this._importingStudyPlanGuard = true;
+    try {
+      if (!Array.isArray(Store.state.reminders)) Store.state.reminders = [];
+      const deletedMap = Store.state.deleted || {};
+      const baseTs = Date.now();
+      let changed = false;
+
+      this.STUDY_PLAN_JAN_2027_SEED.forEach((item, idx) => {
+        if (deletedMap['reminders:' + item.id]) return;
+        if (Store.state.reminders.some(r => r && r.id === item.id)) return;
+        Store.state.reminders.push({
+          id: item.id,
+          date: item.date,
+          title: item.title,
+          note: item.note,
+          roleId: 'r2',
+          q: 1,
+          activatedTaskId: null,
+          done: false,
+          createdAt: baseTs + idx,
+          updatedAt: baseTs + idx
+        });
+        changed = true;
+      });
+
+      Store.state.studyPlanJan2027ImportedV1 = true;
+      const syncObj = (typeof Sync !== 'undefined' ? Sync : window.Sync);
+      if (syncObj && syncObj.isRemoteChange) {
+        Store.persist(false, false, true);
+        if (typeof setTimeout === 'function') {
+          setTimeout(() => {
+            if (syncObj.user && !syncObj.isRemoteChange && typeof syncObj.pushToCloud === 'function') {
+              syncObj.pushToCloud();
+            }
+          }, 150);
+        }
+      } else {
+        Store.persist(true, true, true);
+      }
+      return changed;
+    } finally {
+      this._importingStudyPlanGuard = false;
     }
   },
 
