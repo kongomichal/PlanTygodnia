@@ -38,7 +38,7 @@ const Store = {
         archiveCount: (this.state.archive || []).length,
         state: JSON.parse(JSON.stringify(this.state))
       });
-      while (list.length > 8) list.pop();
+      while (list.length > 15) list.pop();
       localStorage.setItem(this.BACKUPS_KEY, JSON.stringify(list));
     } catch (e) {}
   },
@@ -784,6 +784,14 @@ const Store = {
         if (col === 'reminders') {
           win.activatedTaskId = win.activatedTaskId || cur.activatedTaskId || it.activatedTaskId || null;
         }
+      }
+
+      // Dla wpisów Dziennika: nigdy nie kasuj niepustej odpowiedzi pustym polem z drugiego urządzenia
+      if (col === 'journalEntries') {
+        const lose = (win.updatedAt === it.updatedAt && win.createdAt === it.createdAt && sb >= sa) ? cur : it;
+        if (!String(win.awesome || '').trim() && String(lose.awesome || '').trim()) win.awesome = lose.awesome;
+        if (!String(win.improve || '').trim() && String(lose.improve || '').trim()) win.improve = lose.improve;
+        if (!String(win.summary || '').trim() && String(lose.summary || '').trim()) win.summary = lose.summary;
       }
 
       map.set(it.id, win);

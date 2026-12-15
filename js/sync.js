@@ -413,7 +413,7 @@ const Sync = {
     const txGen = store.editGeneration;
     const docRef = this.db.collection('users').doc(this.PRIMARY_DOC_ID);
 
-    // Zabezpieczenie czasowe (timeout 8s), aby przycisk zapisu nigdy nie zawiesił się na "Zapisuję..."
+    // Zabezpieczenie czasowe (timeout 12s), aby przycisk zapisu nigdy nie zawiesił się na "Zapisuję..."
     let finished = false;
     const safetyTimer = setTimeout(() => {
       if (finished) return;
@@ -424,53 +424,51 @@ const Sync = {
         this.pushAgain = false;
         setTimeout(() => this.pushToCloud(), 1500);
       }
-    }, 8000);
+    }, 12000);
 
     try {
-      // KLUCZOWE: jeśli telefon/komputer nie ma jeszcze pobranego stanu z serwera w tej sesji,
-      // najpierw pobierz aktualny dokument z serwera — NIGDY nie nadpisuj chmury na ślepo!
-      if (!this.initialSyncComplete || !this.lastCloudData) {
-        const freshSnap = await docRef.get({ source: 'server' });
-        if (finished) return;
-        if (freshSnap && freshSnap.exists) {
-          const freshCloud = freshSnap.data();
-          if (freshCloud && Array.isArray(freshCloud.tasks)) {
-            this.lastCloudData = JSON.parse(JSON.stringify(freshCloud));
-          }
-        }
-        this.initialSyncComplete = true;
-      }
-
       const local = JSON.parse(JSON.stringify(store.state));
-      let merged;
-      if (this.lastCloudData && Array.isArray(this.lastCloudData.tasks)) {
-        if (local._isSeedOnly && !this.lastCloudData._isSeedOnly) {
-          merged = store.normalizeState(JSON.parse(JSON.stringify(this.lastCloudData)));
-        } else {
-          merged = store.merge(local, this.lastCloudData);
-        }
-      } else {
-        merged = local;
-      }
-      delete merged._isSeedOnly;
-      const payload = JSON.parse(JSON.stringify(merged));
 
-      // Zaktualizuj również lokalny stan wynikiem scalenia, aby odklikane na drugim urządzeniu zadania zniknęły od razu!
-      if (store.sig(merged) !== store.sig(store.state) && store.editGeneration === txGen) {
+      // KLUCZOWE: atomowa transakcja Firestore (runTransaction) ZAWSZE pobiera najnowszy dokument
+      // bezpośrednio z serwera w momencie zapisu, scala zmiany obu urządzeń i zapisuje atomowo.
+      // Dzięki temu uśpiony telefon ze starym stanem NIGDY nie nadpisze wpisów (np. Dziennika) z komputera
+      // ani nie zakolejkuje ślepego nadpisania offline!
+      const payload = await this.db.runTransaction(async tx => {
+        const freshSnap = await tx.get(docRef);
+        const serverData = (freshSnap && freshSnap.exists) ? freshSnap.data() : null;
+
+        let merged;
+        if (serverData && Array.isArray(serverData.tasks)) {
+          if (local._isSeedOnly && !serverData._isSeedOnly) {
+            merged = store.normalizeState(JSON.parse(JSON.stringify(serverData)));
+          } else {
+            merged = store.merge(local, serverData);
+          }
+        } else {
+          merged = store.normalizeState(JSON.parse(JSON.stringify(local)));
+        }
+        delete merged._isSeedOnly;
+        const cleanPayload = JSON.parse(JSON.stringify(merged));
+        tx.set(docRef, cleanPayload);
+        return cleanPayload;
+      });
+
+      if (finished) return;
+      finished = true;
+      clearTimeout(safetyTimer);
+      this.pushing = false;
+      this.initialSyncComplete = true;
+      this.lastCloudData = JSON.parse(JSON.stringify(payload));
+
+      // Zaktualizuj również lokalny stan wynikiem scalenia, aby wpisy z drugiego urządzenia (np. Dziennik) pojawiły się od razu!
+      if (store.sig(payload) !== store.sig(store.state) && store.editGeneration === txGen) {
         this.isRemoteChange = true;
-        store.state = merged;
+        store.state = store.normalizeState(JSON.parse(JSON.stringify(payload)));
         store.rebaseline();
         store.persist(true, false, false);
         this.isRemoteChange = false;
         if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
       }
-
-      await docRef.set(payload);
-      if (finished) return;
-      finished = true;
-      clearTimeout(safetyTimer);
-      this.pushing = false;
-      this.lastCloudData = JSON.parse(JSON.stringify(payload));
 
       if (store.editGeneration === txGen && !this.pushAgain) {
         store.markUnsynced(false);

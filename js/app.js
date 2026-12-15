@@ -8607,6 +8607,7 @@ const App = {
       this.renderAll();
     }
 
+    Store.saveLocalBackup(`Zapis Dziennika (${dateStr})`);
     this.showToast(`📓 Zapisano wpis w Dzienniku (${dateStr})!`);
     return savedObj;
   },

@@ -1437,7 +1437,98 @@ test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), br
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
-console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
-if (failed > 0) {
-  process.exit(1);
-}
+// 31. Regresja: uśpiony telefon ze starym lastCloudData NIE może nadpisać Dziennika z komputera (atomowe runTransaction) (v21.9)
+(async () => {
+  const name = 'Atomowa transakcja Sync.pushToCloud: uśpiony telefon NIE nadpisuje Dziennika z komputera';
+  try {
+    const ctx = createSandbox();
+    ctx.document.readyState = 'complete';
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/sync.js'), 'utf8'), ctx, { filename: 'js/sync.js' });
+
+    // Stan poranny (na uśpionym telefonie — brak wieczornego wpisu Dziennika)
+    const morningState = ctx.Store.normalizeState(ctx.Seed.build());
+    delete morningState._isSeedOnly;
+    morningState.tasks = [];
+    morningState.journalEntries = [];
+
+    // Stan na serwerze Firestore (komputer wieczorem zapisał bardzo ważny wpis Dziennika!)
+    let serverDoc = JSON.parse(JSON.stringify(morningState));
+    serverDoc.journalEntries = [{
+      id: 'j_2026-12-14',
+      date: '2026-12-14',
+      awesome: 'Bardzo ważny wpis z komputera',
+      improve: 'Więcej snu',
+      summary: 'Kluczowe przemyślenia dnia',
+      createdAt: 1700000001000,
+      updatedAt: 1700000001000
+    }];
+    serverDoc.updatedAt = 1700000001000;
+
+    // Telefon budzi się następnego dnia: ma initialSyncComplete = true oraz STARY lastCloudData z rana!
+    ctx.Store.state = JSON.parse(JSON.stringify(morningState));
+    ctx.Store.rebaseline();
+    ctx.Sync.initialSyncComplete = true;
+    ctx.Sync.lastCloudData = JSON.parse(JSON.stringify(morningState));
+    ctx.Sync.user = { uid: 'u1', email: 'test@example.com' };
+
+    let txUsed = false;
+    ctx.Sync.db = {
+      collection: () => ({
+        doc: () => ({
+          set: () => { throw new Error('Ślepy docRef.set nie może być użyty zamiast runTransaction!'); }
+        })
+      }),
+      runTransaction: async (fn) => {
+        txUsed = true;
+        const tx = {
+          get: async () => ({ exists: true, data: () => JSON.parse(JSON.stringify(serverDoc)) }),
+          set: (_ref, payload) => { serverDoc = JSON.parse(JSON.stringify(payload)); }
+        };
+        return await fn(tx);
+      }
+    };
+
+    // Telefon dodaje swoje lokalne zadanie i wypycha zmiany do chmury
+    ctx.Store.state.tasks.push({
+      id: 't_phone_morning',
+      title: 'Zadanie z telefonu',
+      roleId: 'r1',
+      q: 1,
+      scheduledDate: '2026-12-15',
+      createdAt: 1700000005000,
+      updatedAt: 1700000005000
+    });
+    ctx.Store.stamp();
+    await ctx.Sync.pushToCloud();
+
+    assert.strictEqual(txUsed, true, 'pushToCloud musi użyć atomowego db.runTransaction');
+    assert.strictEqual(serverDoc.journalEntries.length, 1, 'Wpis Dziennika z komputera MUSI przetrwać na serwerze');
+    assert.strictEqual(serverDoc.journalEntries[0].awesome, 'Bardzo ważny wpis z komputera');
+    assert.ok(serverDoc.tasks.some(t => t.id === 't_phone_morning'), 'Nowe zadanie z telefonu również musi trafić na serwer');
+    assert.strictEqual(ctx.Store.state.journalEntries.length, 1, 'Telefon po scaleniu musi od razu zobaczyć wpis Dziennika z komputera');
+    assert.strictEqual(ctx.Sync.status, 'synced');
+
+    // Dodatkowy test: częściowy merge wpisu Dziennika nie kasuje niepustego pola pustym
+    const jA = JSON.parse(JSON.stringify(serverDoc));
+    const jB = JSON.parse(JSON.stringify(serverDoc));
+    jB.journalEntries[0].awesome = '';
+    jB.journalEntries[0].summary = 'Dopisek';
+    jB.journalEntries[0].updatedAt = 1700000009000;
+    const mergedJ = ctx.Store.merge(jA, jB);
+    assert.strictEqual(mergedJ.journalEntries[0].awesome, 'Bardzo ważny wpis z komputera', 'Niepusta odpowiedź nie może zniknąć przez puste pole');
+    assert.strictEqual(mergedJ.journalEntries[0].summary, 'Dopisek');
+
+    passed++;
+    console.log(`  ✅ ${name}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name, err });
+    console.error(`  ❌ ${name}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
+  if (failed > 0) {
+    process.exit(1);
+  }
+})();
