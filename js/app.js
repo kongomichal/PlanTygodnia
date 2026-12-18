@@ -888,11 +888,14 @@ const App = {
       const rem = (Store.state.reminders || []).find(r => r.id === id);
       if (!rem) return;
       rem.date = newDate;
+      rem.rescheduleSeq = (Number(rem.rescheduleSeq) || 0) + 1;
+      rem.updatedAt = Math.max(Date.now(), (rem.updatedAt || rem.createdAt || 0) + 1);
       this.syncGoalSubtaskFromTaskOrRem(rem, null, newDate);
       // Usuń ewentualny stary ślad usunięcia dla tej daty, aby zadanie bez problemu pojawiło się w nowym terminie
       if (Store.state.deleted) {
         delete Store.state.deleted['tasks:t_cal_' + rem.id];
         delete Store.state.deleted['tasks:t_cal_' + rem.id + '_' + newDate];
+        delete Store.state.deleted['tasks:t_cal_' + rem.id + '_' + newDate + '_r' + rem.rescheduleSeq];
       }
       if (newDate > today) {
         if (rem.activatedTaskId) {
@@ -988,9 +991,12 @@ const App = {
         if (t.goalSubId) linkedRem.goalSubId = t.goalSubId;
         linkedRem.activatedTaskId = null;
         linkedRem.done = false;
+        linkedRem.rescheduleSeq = (Number(linkedRem.rescheduleSeq) || 0) + 1;
+        linkedRem.updatedAt = Math.max(Date.now(), (linkedRem.updatedAt || linkedRem.createdAt || 0) + 1);
         if (Store.state.deleted) {
           delete Store.state.deleted['tasks:t_cal_' + linkedRem.id];
           delete Store.state.deleted['tasks:t_cal_' + linkedRem.id + '_' + newDate];
+          delete Store.state.deleted['tasks:t_cal_' + linkedRem.id + '_' + newDate + '_r' + linkedRem.rescheduleSeq];
         }
       } else {
         Store.state.reminders.push({
@@ -1403,7 +1409,8 @@ const App = {
     (Store.state.reminders || []).forEach(r => {
       if (!r || !r.date || r.done) return;
       if (r.date <= today) {
-        const expectedTaskId = `t_cal_${r.id}_${r.date}`;
+        const seq = Number(r.rescheduleSeq) || 0;
+        const expectedTaskId = seq ? `t_cal_${r.id}_${r.date}_r${seq}` : `t_cal_${r.id}_${r.date}`;
         const existingTask = Store.state.tasks.find(t =>
           t.id === r.activatedTaskId ||
           t.id === expectedTaskId ||
@@ -2205,9 +2212,21 @@ const App = {
     const rem = Store.state.reminders.find(r => r.id === id);
     const label = rem ? `„${rem.title}”` : 'to przypomnienie';
     if (!confirm(`Czy na pewno chcesz usunąć ${label} z kalendarza?`)) return;
-    if (rem && rem.activatedTaskId) {
-      Store.state.tasks = Store.state.tasks.filter(t => t.id !== rem.activatedTaskId);
-    }
+    if (!Store.state.deleted) Store.state.deleted = {};
+    const nowTs = Date.now();
+    Store.state.deleted['reminders:' + id] = Math.max(nowTs, ((rem && (rem.updatedAt || rem.createdAt)) || 0) + 1);
+    Store.state.tasks = (Store.state.tasks || []).filter(t => {
+      if (!t) return false;
+      const matches = (rem && rem.activatedTaskId && t.id === rem.activatedTaskId) ||
+        t.remId === id ||
+        t.id === ('t_cal_' + id) ||
+        (rem && t.id === ('t_cal_' + id + '_' + rem.date));
+      if (matches) {
+        Store.state.deleted['tasks:' + t.id] = Math.max(nowTs, (t.updatedAt || t.createdAt || 0) + 1);
+        return false;
+      }
+      return true;
+    });
     Store.state.reminders = Store.state.reminders.filter(r => r.id !== id);
     this.save();
     this.renderAll();
@@ -4999,6 +5018,20 @@ const App = {
     if (this._goalSaveTimer) {
       clearTimeout(this._goalSaveTimer);
       this._goalSaveTimer = null;
+      Store.persist(false, true, true);
+    }
+  },
+
+  flushPendingEdits() {
+    this.flushPendingGoalSave();
+    if (this._quickPadSaveTimer) {
+      clearTimeout(this._quickPadSaveTimer);
+      this._quickPadSaveTimer = null;
+      Store.persist(false, true, true);
+    }
+    if (this._noteSaveTimer) {
+      clearTimeout(this._noteSaveTimer);
+      this._noteSaveTimer = null;
       Store.persist(false, true, true);
     }
   },

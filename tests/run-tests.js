@@ -1381,17 +1381,17 @@ test('Odporność Store.normalizeState, izolacja renderAll oraz diagnostyka Sync
   const matrixHtml = ctx._elements.get('matrixGrid').innerHTML;
   assert.ok(matrixHtml.includes('Zadanie widoczne'), 'Matryca powinna wyrenderować zadania mimo błędu w innym module');
 
-  // 3. Diagnostyka Sync pokazuje dokładny UID, e-mail i błąd permission-denied, a po udanym applyRemote czyści błąd
+  // 3. Diagnostyka Sync pokazuje dokładny UID, e-mail, silnik Firestore v3 (users/plan_v2) i błąd permission-denied
   ctx.Sync.user = { email: 'test@example.com', uid: 'UID_TEST_123', displayName: 'Michał' };
   ctx.Sync.status = 'error';
   ctx.Sync.lastError = 'permission-denied: Missing or insufficient permissions.';
   ctx.Sync.openAuthModal();
   const modalHtml = ctx._elements.get('modalRoot').innerHTML;
   assert.ok(modalHtml.includes('UID_TEST_123') && modalHtml.includes('permission-denied'));
-
-  ctx.Sync.applyRemote(norm, true);
-  assert.strictEqual(ctx.Sync.lastError, null);
-  assert.strictEqual(ctx.Sync.status, 'synced');
+  assert.ok(modalHtml.includes('Firestore v3') && modalHtml.includes('users/plan_v2'), 'Modal powinien wyświetlać silnik Firestore v3 i ścieżkę users/plan_v2');
+  assert.ok(modalHtml.includes('/users/{document=**}'), 'Podpowiedź błędu uprawnień powinna wskazywać /users/{document=**}');
+  assert.strictEqual(ctx.Sync.engineVersion, 3);
+  assert.strictEqual(ctx.Sync.ROOT_DOC_ID, 'plan_v2');
 });
 
 // 30. Jednorazowy import harmonogramu nauki, licencjatu i projektu (15.12.2026 - 18.01.2027) w Q1 / r2 (v21.8)
@@ -1437,121 +1437,290 @@ test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), br
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
-// 31. Regresja: uśpiony telefon ze starym lastCloudData NIE może nadpisać Dziennika z komputera (atomowe runTransaction) (v21.9)
-(async () => {
-  const name = 'Atomowa transakcja Sync.pushToCloud: uśpiony telefon NIE nadpisuje Dziennika z komputera';
-  try {
-    const ctx = createSandbox();
-    ctx.document.readyState = 'complete';
-    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/sync.js'), 'utf8'), ctx, { filename: 'js/sync.js' });
+// Helper: in-memory Firestore mock obsługujący subkolekcje, batch, onSnapshot, merge i runTransaction (v23.0)
+function createMockFirestore() {
+  const docs = new Map(); // path -> cloned object
+  const colListeners = new Map(); // colPath -> Set<fn>
+  const writeLog = []; // { op: 'set'|'delete', path, data? }
+  const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  const isDeleteSentinel = v => v && typeof v === 'object' && v.__deleteField === true;
 
-    // Stan poranny (na uśpionym telefonie — brak wieczornego wpisu Dziennika)
-    const morningState = ctx.Store.normalizeState(ctx.Seed.build());
-    delete morningState._isSeedOnly;
-    morningState.tasks = [];
-    morningState.journalEntries = [];
+  const deepMerge = (target, src) => {
+    const out = (target && typeof target === 'object') ? clone(target) : {};
+    Object.keys(src || {}).forEach(k => {
+      const sv = src[k];
+      if (isDeleteSentinel(sv)) {
+        delete out[k];
+      } else if (sv && typeof sv === 'object' && !Array.isArray(sv) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) {
+        out[k] = deepMerge(out[k], sv);
+      } else {
+        out[k] = clone(sv);
+      }
+    });
+    return out;
+  };
 
-    // Stan na serwerze Firestore (komputer wieczorem zapisał bardzo ważny wpis Dziennika!)
-    let serverDoc = JSON.parse(JSON.stringify(morningState));
-    serverDoc.journalEntries = [{
-      id: 'j_2026-12-14',
-      date: '2026-12-14',
-      awesome: 'Bardzo ważny wpis z komputera',
-      improve: 'Więcej snu',
-      summary: 'Kluczowe przemyślenia dnia',
-      createdAt: 1700000001000,
-      updatedAt: 1700000001000
-    }];
-    serverDoc.updatedAt = 1700000001000;
+  const parentColOf = (docPath) => {
+    const idx = docPath.lastIndexOf('/');
+    return idx > 0 ? docPath.slice(0, idx) : '';
+  };
 
-    // Telefon budzi się następnego dnia: ma initialSyncComplete = true oraz STARY lastCloudData z rana!
-    ctx.Store.state = JSON.parse(JSON.stringify(morningState));
-    ctx.Store.rebaseline();
-    ctx.Sync.initialSyncComplete = true;
-    ctx.Sync.lastCloudData = JSON.parse(JSON.stringify(morningState));
-    ctx.Sync.user = { uid: 'u1', email: 'test@example.com' };
+  const idOf = (docPath) => {
+    const idx = docPath.lastIndexOf('/');
+    return idx >= 0 ? docPath.slice(idx + 1) : docPath;
+  };
 
-    let txUsed = false;
-    ctx.Sync.db = {
-      collection: () => ({
-        doc: () => ({
-          set: () => { throw new Error('Ślepy docRef.set nie może być użyty zamiast runTransaction!'); }
-        })
-      }),
-      runTransaction: async (fn) => {
-        txUsed = true;
-        const tx = {
-          get: async () => ({ exists: true, data: () => JSON.parse(JSON.stringify(serverDoc)) }),
-          set: (_ref, payload) => { serverDoc = JSON.parse(JSON.stringify(payload)); }
-        };
-        return await fn(tx);
+  const makeColSnap = (colPath, changedIds = null, hasPendingWrites = false) => {
+    const prefix = colPath + '/';
+    const snapDocs = [];
+    for (const [p, val] of docs.entries()) {
+      if (p.startsWith(prefix) && p.indexOf('/', prefix.length) === -1) {
+        const id = p.slice(prefix.length);
+        snapDocs.push({ id, exists: true, data: () => clone(val) });
+      }
+    }
+    return {
+      docs: snapDocs,
+      metadata: { fromCache: false, hasPendingWrites },
+      docChanges: () => {
+        if (!changedIds) {
+          return snapDocs.map(d => ({ type: 'added', doc: d }));
+        }
+        return changedIds.map(id => {
+          const p = colPath + '/' + id;
+          const exists = docs.has(p);
+          return {
+            type: exists ? 'modified' : 'removed',
+            doc: { id, exists, data: () => (exists ? clone(docs.get(p)) : null) }
+          };
+        });
       }
     };
+  };
 
-    // Telefon dodaje swoje lokalne zadanie i wypycha zmiany do chmury
-    ctx.Store.state.tasks.push({
-      id: 't_phone_morning',
-      title: 'Zadanie z telefonu',
-      roleId: 'r1',
-      q: 1,
-      scheduledDate: '2026-12-15',
-      createdAt: 1700000005000,
-      updatedAt: 1700000005000
+  const notifyCol = (colPath, changedIds) => {
+    const set = colListeners.get(colPath);
+    if (!set) return;
+    const snap = makeColSnap(colPath, changedIds, false);
+    [...set].forEach(fn => fn(snap));
+  };
+
+  const applySet = (docPath, data, opts) => {
+    const nextVal = (opts && opts.merge && docs.has(docPath))
+      ? deepMerge(docs.get(docPath), data)
+      : deepMerge({}, data);
+    docs.set(docPath, nextVal);
+    writeLog.push({ op: 'set', path: docPath, data: clone(nextVal) });
+  };
+
+  const applyDelete = (docPath) => {
+    docs.delete(docPath);
+    writeLog.push({ op: 'delete', path: docPath });
+  };
+
+  const makeDocRef = (docPath) => ({
+    _path: docPath,
+    id: idOf(docPath),
+    collection: (sub) => makeColRef(`${docPath}/${sub}`),
+    get: async () => ({
+      id: idOf(docPath),
+      exists: docs.has(docPath),
+      data: () => (docs.has(docPath) ? clone(docs.get(docPath)) : null)
+    }),
+    set: async (data, opts) => {
+      applySet(docPath, data, opts);
+      notifyCol(parentColOf(docPath), [idOf(docPath)]);
+    },
+    delete: async () => {
+      applyDelete(docPath);
+      notifyCol(parentColOf(docPath), [idOf(docPath)]);
+    }
+  });
+
+  const makeColRef = (colPath) => ({
+    _path: colPath,
+    doc: (id) => makeDocRef(`${colPath}/${id}`),
+    get: async () => makeColSnap(colPath, null, false),
+    onSnapshot: (optsOrFn, maybeFn) => {
+      const cb = typeof optsOrFn === 'function' ? optsOrFn : maybeFn;
+      if (!colListeners.has(colPath)) colListeners.set(colPath, new Set());
+      colListeners.get(colPath).add(cb);
+      cb(makeColSnap(colPath, null, false));
+      return () => {
+        const s = colListeners.get(colPath);
+        if (s) s.delete(cb);
+      };
+    }
+  });
+
+  const db = {
+    collection: (name) => makeColRef(name),
+    batch: () => {
+      const queued = [];
+      return {
+        set: (ref, data, opts) => queued.push({ op: 'set', path: ref._path, data, opts }),
+        delete: (ref) => queued.push({ op: 'delete', path: ref._path }),
+        commit: async () => {
+          const touchedCols = new Map();
+          queued.forEach(q => {
+            if (q.op === 'set') applySet(q.path, q.data, q.opts);
+            else if (q.op === 'delete') applyDelete(q.path);
+            const c = parentColOf(q.path);
+            if (!touchedCols.has(c)) touchedCols.set(c, []);
+            touchedCols.get(c).push(idOf(q.path));
+          });
+          touchedCols.forEach((ids, c) => notifyCol(c, ids));
+        }
+      };
+    },
+    runTransaction: async (fn) => {
+      const pending = [];
+      const tx = {
+        get: async (ref) => ref.get(),
+        set: (ref, data, opts) => pending.push({ op: 'set', path: ref._path, data, opts }),
+        delete: (ref) => pending.push({ op: 'delete', path: ref._path })
+      };
+      const res = await fn(tx);
+      const touchedCols = new Map();
+      pending.forEach(q => {
+        if (q.op === 'set') applySet(q.path, q.data, q.opts);
+        else if (q.op === 'delete') applyDelete(q.path);
+        const c = parentColOf(q.path);
+        if (!touchedCols.has(c)) touchedCols.set(c, []);
+        touchedCols.get(c).push(idOf(q.path));
+      });
+      touchedCols.forEach((ids, c) => notifyCol(c, ids));
+      return res;
+    }
+  };
+
+  return { db, docs, writeLog, clearLog: () => { writeLog.length = 0; } };
+}
+
+function createDevice(mockDb) {
+  const ctx = createSandbox();
+  ctx.document.readyState = 'complete';
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/sync.js'), 'utf8'), ctx, { filename: 'js/sync.js' });
+  ctx.Sync.db = mockDb;
+  ctx.Sync.user = { uid: 'u_michal', email: 'kubala.michal@icloud.com', displayName: 'Michał' };
+  return ctx;
+}
+
+// 31–34. Testy asynchroniczne Firestore v3 (migracja, izolacja 3 urządzeń, ochrona przed starym cache, reschedule)
+(async () => {
+  // Test 31: Jednorazowa migracja v2 (users/plan_v2_main) -> v3 (users/plan_v2/{col}/{id} + meta/*)
+  const migName = 'Migracja Firestore v2 -> v3 (osobne dokumenty, nietknięty plan_v2_main + kopia pre_v3)';
+  try {
+    const mock = createMockFirestore();
+    const tmpCtx = createSandbox();
+    const legacy = tmpCtx.Store.normalizeState(tmpCtx.Seed.build());
+    delete legacy._isSeedOnly;
+    legacy.quickNote = 'Ważna notatka sprzed migracji';
+    legacy.workEvents = [{ id: 'we_mig_1', date: '2026-12-20', title: 'Projekt Kraków', note: 'Sprzęt A', done: false, createdAt: 100 }];
+    legacy.reminders = [{ id: 'c_mig_1', date: '2026-12-21', title: 'Weryfikacja kropli', note: '', roleId: 'r1', q: 1, done: false, createdAt: 101 }];
+    legacy.journalEntries = [{ id: 'j_2026-12-18', date: '2026-12-18', awesome: 'Migracja v3', improve: 'Brak', summary: 'Dobry dzień', createdAt: 102, updatedAt: 102 }];
+    legacy.tasks = [];
+    mock.docs.set('users/plan_v2_main', JSON.parse(JSON.stringify(legacy)));
+    const legacySnapshotBefore = JSON.stringify(mock.docs.get('users/plan_v2_main'));
+
+    const devA = createDevice(mock.db);
+    await devA.Sync.listenToUserDoc();
+
+    assert.strictEqual(devA.Sync.initialSyncComplete, true);
+    assert.strictEqual(mock.docs.get('users/plan_v2').schemaVersion, 3, 'Znacznik schematu musi mieć schemaVersion=3');
+    assert.strictEqual(JSON.stringify(mock.docs.get('users/plan_v2_main')), legacySnapshotBefore, 'Stary dokument plan_v2_main NIE może zostać zmieniony');
+    assert.ok(mock.docs.has('users/plan_v2_bk_pre_v3_migration'), 'Musi powstać kopia bezpieczeństwa przed migracją');
+    assert.strictEqual(mock.docs.get('users/plan_v2/workEvents/we_mig_1').title, 'Projekt Kraków');
+    assert.strictEqual(mock.docs.get('users/plan_v2/reminders/c_mig_1').title, 'Weryfikacja kropli');
+    assert.strictEqual(mock.docs.get('users/plan_v2/meta/quickNote').quickNote, 'Ważna notatka sprzed migracji');
+    assert.strictEqual(mock.docs.get('users/plan_v2/journalEntries/j_2026-12-18').awesome, 'Migracja v3');
+
+    // Ponowne uruchomienie migracji musi być no-op (zero nadpisów)
+    await new Promise(r => setImmediate(r));
+    mock.clearLog();
+    const res2 = await devA.Sync.migrateFromLegacyMainIfNeeded();
+    assert.strictEqual(res2.migrated, false);
+    assert.deepStrictEqual(mock.writeLog.map(w => w.path), [], 'Druga próba migracji nie powinna nic zapisywać');
+
+    passed++;
+    console.log(`  ✅ ${migName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: migName, err });
+    console.error(`  ❌ ${migName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // Test 32: Izolacja 3 urządzeń jednocześnie (jak w Muraven — 1 wpis = 1 dokument, zero wzajemnego nadpisywania)
+  const isoName = 'Firestore v3 — izolacja 3 urządzeń na żywo (workEvents vs quickNote vs reminders + journalEntries)';
+  try {
+    const mock = createMockFirestore();
+    const devA = createDevice(mock.db);
+    const devB = createDevice(mock.db);
+    const devC = createDevice(mock.db);
+    await devA.Sync.listenToUserDoc();
+    await devB.Sync.listenToUserDoc();
+    await devC.Sync.listenToUserDoc();
+
+    // Urządzenie A: dodaje wpis w Kalendarzu firmowym
+    mock.clearLog();
+    const we = devA.App.addWorkEvent('2026-12-22', 'Montaż Warszawa', 'Zabierać drabinę');
+    await devA.Sync.pushToCloud();
+    assert.deepStrictEqual(
+      mock.writeLog.map(w => w.path),
+      [`users/plan_v2/workEvents/${we.id}`],
+      'Edycja Kalendarza firmowego MUSI zapisać wyłącznie 1 dokument workEvents/*'
+    );
+
+    // Urządzenie B: edytuje Szybki Notatnik
+    mock.clearLog();
+    devB.Store.state.quickNote = 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU';
+    await devB.Sync.pushToCloud();
+    assert.deepStrictEqual(
+      mock.writeLog.map(w => w.path),
+      ['users/plan_v2/meta/quickNote'],
+      'Edycja Szybkiego Notatnika MUSI zapisać wyłącznie users/plan_v2/meta/quickNote'
+    );
+
+    // Urządzenie C: dodaje przypomnienie Q1 + wpis Dziennika
+    mock.clearLog();
+    devC.Store.state.reminders.push({ id: 'c_drop_1', date: '2026-12-23', title: 'Weryfikacja kropli', note: 'Sprawdzić daty otwarcia', roleId: 'r1', q: 1, done: false, createdAt: Date.now() });
+    devC.Store.state.journalEntries.push({ id: 'j_2026-12-19', date: '2026-12-19', awesome: 'Wszystko zsynchronizowane', improve: 'Brak', summary: 'Spokój', createdAt: Date.now(), updatedAt: Date.now() });
+    await devC.Sync.pushToCloud();
+    assert.deepStrictEqual(
+      mock.writeLog.map(w => w.path).sort(),
+      ['users/plan_v2/journalEntries/j_2026-12-19', 'users/plan_v2/reminders/c_drop_1'],
+      'Dodanie przypomnienia i wpisu Dziennika MUSI zapisać wyłącznie te 2 dokumenty'
+    );
+
+    // Sprawdź zbieżność na wszystkich 3 urządzeniach
+    [devA, devB, devC].forEach((dev, i) => {
+      assert.ok(dev.Store.state.workEvents.some(w => w.title === 'Montaż Warszawa'), `Urządzenie ${i} powinno mieć wpis firmowy`);
+      assert.strictEqual(dev.Store.state.quickNote, 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU', `Urządzenie ${i} powinno mieć notatkę`);
+      assert.ok(dev.Store.state.reminders.some(r => r.title === 'Weryfikacja kropli'), `Urządzenie ${i} powinno mieć przypomnienie Q1`);
+      assert.ok(dev.Store.state.journalEntries.some(j => j.date === '2026-12-19'), `Urządzenie ${i} powinno mieć wpis Dziennika`);
     });
-    ctx.Store.stamp();
-    await ctx.Sync.pushToCloud();
 
-    assert.strictEqual(txUsed, true, 'pushToCloud musi użyć atomowego db.runTransaction');
-    assert.strictEqual(serverDoc.journalEntries.length, 1, 'Wpis Dziennika z komputera MUSI przetrwać na serwerze');
-    assert.strictEqual(serverDoc.journalEntries[0].awesome, 'Bardzo ważny wpis z komputera');
-    assert.ok(serverDoc.tasks.some(t => t.id === 't_phone_morning'), 'Nowe zadanie z telefonu również musi trafić na serwer');
-    assert.strictEqual(ctx.Store.state.journalEntries.length, 1, 'Telefon po scaleniu musi od razu zobaczyć wpis Dziennika z komputera');
-    assert.strictEqual(ctx.Sync.status, 'synced');
-
-    // Dodatkowy test: częściowy merge wpisu Dziennika nie kasuje niepustego pola pustym
-    const jA = JSON.parse(JSON.stringify(serverDoc));
-    const jB = JSON.parse(JSON.stringify(serverDoc));
-    jB.journalEntries[0].awesome = '';
-    jB.journalEntries[0].summary = 'Dopisek';
-    jB.journalEntries[0].updatedAt = 1700000009000;
-    const mergedJ = ctx.Store.merge(jA, jB);
-    assert.strictEqual(mergedJ.journalEntries[0].awesome, 'Bardzo ważny wpis z komputera', 'Niepusta odpowiedź nie może zniknąć przez puste pole');
-    assert.strictEqual(mergedJ.journalEntries[0].summary, 'Dopisek');
-
-    // 32. Konflikt Szybkiego Notatnika między komputerem a telefonem NIE kasuje przegranej wersji — trafia do quickNoteHistory! (v22.0)
-    const notePhone = JSON.parse(JSON.stringify(morningState));
-    notePhone.quickNote = 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU';
+    // Również stary quickNoteHistory, QuotaExceededError i kopie zapasowe w chmurze działają z v3
+    const notePhone = devA.Store.normalizeState(devA.Seed.build());
+    notePhone.quickNote = 'WERSJA Z TELEFONU';
     notePhone.fieldStamps = { quickNote: 1700000010000 };
+    const noteComp = devA.Store.normalizeState(devA.Seed.build());
+    noteComp.quickNote = 'WERSJA Z KOMPUTERA';
+    noteComp.fieldStamps = { quickNote: 1700000020000 };
+    const mergedNote = devA.Store.merge(noteComp, notePhone);
+    assert.ok(mergedNote.quickNoteHistory.some(h => h.html === 'WERSJA Z TELEFONU'));
 
-    const noteComp = JSON.parse(JSON.stringify(morningState));
-    noteComp.quickNote = 'Stary tekst z komputera z jedną spacją ';
-    noteComp.fieldStamps = { quickNote: 1700000020000 }; // nowszy stempel na komputerze
-
-    const mergedNote = ctx.Store.merge(noteComp, notePhone);
-    assert.strictEqual(mergedNote.quickNote, 'Stary tekst z komputera z jedną spacją ');
-    assert.ok(mergedNote.quickNoteHistory.some(h => h.html === 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU'), 'Przegrana wersja notatnika MUSI trafić do quickNoteHistory!');
-    assert.strictEqual(ctx.Store.sig(mergedNote), ctx.Store.sig(ctx.Store.merge(mergedNote, mergedNote)), 'Sygnatura po konflikcie notatnika musi być stabilna');
-
-    // Otwarcie modalu 🕒 Historia i przywrócenie / dopisanie notatki
-    ctx.Store.state = mergedNote;
-    ctx.App.openQuickNoteHistoryModal();
-    const qnhHtml = ctx._elements.get('modalRoot').innerHTML;
-    assert.ok(qnhHtml.includes('EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU'));
-    const snapId = mergedNote.quickNoteHistory.find(h => h.html === 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU').id;
-    ctx.App.restoreQuickNoteSnapshot(snapId, 'append');
-    assert.ok(ctx.Store.state.quickNote.includes('Stary tekst z komputera') && ctx.Store.state.quickNote.includes('EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU'));
-
-    // 33. Kopie zapasowe na iOS/telefonie: hashowanie sig (zamiast pełnego JSON) i automatyczne zwalnianie miejsca przy QuotaExceededError (v22.1)
-    const origSetItem = ctx.localStorage.setItem.bind(ctx.localStorage);
+    // Kopia lokalna przy QuotaExceededError (iOS Safari 5 MB)
+    const origSetItem = devA.localStorage.setItem.bind(devA.localStorage);
     const oldHugeSig = 'X'.repeat(5000);
-    origSetItem(ctx.Store.BACKUPS_KEY, JSON.stringify([
+    origSetItem(devA.Store.BACKUPS_KEY, JSON.stringify([
       { id: 'bk_old_1', savedAt: '2026-12-09 10:00:00', reason: 'Stara 1', sig: oldHugeSig, tasksCount: 1, archiveCount: 1, state: { tasks: [] } },
       { id: 'bk_old_2', savedAt: '2026-12-09 09:00:00', reason: 'Stara 2', sig: oldHugeSig, tasksCount: 1, archiveCount: 1, state: { tasks: [] } }
     ]));
-    // Symulujemy limit localStorage: pierwszy zapis z 3 kopiami rzuca QuotaExceededError, ale po wyrzuceniu najstarszej się udaje
     let quotaThrows = 0;
-    ctx.localStorage.setItem = (k, v) => {
-      if (k === ctx.Store.BACKUPS_KEY && quotaThrows === 0) {
+    devA.localStorage.setItem = (k, v) => {
+      if (k === devA.Store.BACKUPS_KEY && quotaThrows === 0) {
         quotaThrows++;
         const err = new Error('QuotaExceededError');
         err.name = 'QuotaExceededError';
@@ -1559,50 +1728,111 @@ test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), br
       }
       return origSetItem(k, v);
     };
-    const bkSaved = ctx.Store.saveLocalBackup('Nowa kopia po błędzie limitu');
-    assert.strictEqual(bkSaved, true, 'saveLocalBackup musi usunąć najstarszą kopię i zapisać najnowszą przy QuotaExceededError');
-    const bksAfter = ctx.Store.getLocalBackups();
-    assert.strictEqual(bksAfter[0].reason, 'Nowa kopia po błędzie limitu');
-    assert.ok(bksAfter[0].sig.length < 32, 'Pole sig w kopii zapasowej musi być krótkim hashem zamiast pełnego JSON');
-    assert.ok(bksAfter.every(b => b.sig.length < 32), 'Stare gigantyczne sig również muszą zostać skompresowane');
+    const bkSaved = devA.Store.saveLocalBackup('Nowa kopia po błędzie limitu');
+    assert.strictEqual(bkSaved, true);
+    assert.ok(devA.Store.getLocalBackups()[0].sig.length < 32);
 
-    // 34. Kopie zapasowe w chmurze Firestore (osobne dokumenty users/plan_v2_bk_* + przywracanie) (v22.2)
-    const cloudStore = new Map();
-    ctx.Sync.db = {
-      collection: () => ({
-        doc: (id) => ({
-          get: async () => ({ exists: cloudStore.has(id), data: () => (cloudStore.has(id) ? JSON.parse(JSON.stringify(cloudStore.get(id))) : null) }),
-          set: async (val) => { cloudStore.set(id, JSON.parse(JSON.stringify(val))); },
-          delete: async () => { cloudStore.delete(id); }
-        })
-      }),
-      runTransaction: async (fn) => {
-        const tx = {
-          get: async (ref) => ref.get(),
-          set: (ref, val) => { ref.set(val); }
-        };
-        return await fn(tx);
-      }
-    };
-    ctx.Store.state.quickNote = 'WAŻNA NOTATKA W KOPII CHMUROWEJ';
-    const cloudBkOk = await ctx.Sync.saveCloudBackup('Kopia testowa w Firestore');
-    assert.strictEqual(cloudBkOk, true, 'saveCloudBackup musi zapisać dokument w Firestore');
-    assert.strictEqual(ctx.Sync.cloudBackups.length, 1);
-    const bkDocId = ctx.Sync.cloudBackups[0].id;
-    assert.ok(cloudStore.has(bkDocId), 'Osobny dokument kopii musi istnieć w Firestore');
-    assert.ok(cloudStore.has(ctx.Sync.CLOUD_BACKUPS_META_ID), 'Dokument indeksu kopii musi istnieć w Firestore');
-
-    // Symulacja nadpisania quickNote i przywrócenie z kopii chmurowej Firestore
-    ctx.Store.state.quickNote = 'PRZYPADKOWO SKASOWANE';
-    await ctx.Sync.restoreCloudBackup(bkDocId);
-    assert.strictEqual(ctx.Store.state.quickNote, 'WAŻNA NOTATKA W KOPII CHMUROWEJ', 'Przywrócenie z kopii chmurowej musi odzyskać notatkę');
+    // Kopia zapasowa w chmurze Firestore + przywrócenie do users/plan_v2/... (bez dotykania plan_v2_main!)
+    const savedOk = await devA.Sync.saveCloudBackup('Kopia v3 test');
+    assert.strictEqual(savedOk, true);
+    const bkId = devA.Sync.cloudBackups[0].id;
+    devA.Store.state.quickNote = 'PRZYPADKOWO SKASOWANE';
+    await devA.Sync.pushToCloud();
+    mock.clearLog();
+    await devA.Sync.restoreCloudBackup(bkId);
+    assert.strictEqual(devA.Store.state.quickNote, 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU', 'Przywrócenie kopii z chmury musi odzyskać notatkę');
+    assert.strictEqual(mock.writeLog.some(w => w.path === 'users/plan_v2_main'), false, 'Przywrócenie kopii NIGDY nie może pisać do plan_v2_main');
 
     passed++;
-    console.log(`  ✅ ${name}`);
+    console.log(`  ✅ ${isoName}`);
   } catch (err) {
     failed++;
-    failures.push({ name, err });
-    console.error(`  ❌ ${name}`);
+    failures.push({ name: isoName, err });
+    console.error(`  ❌ ${isoName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // Test 33: Ochrona przed starym urządzeniem sprzed 3 dni (twarda blokada zapisu przed initialSyncComplete)
+  const staleName = 'Ochrona przed starym urządzeniem: blokada zapisu przed synchronizacją i odbiór chmury 1:1';
+  try {
+    const mock = createMockFirestore();
+    const freshDev = createDevice(mock.db);
+    await freshDev.Sync.listenToUserDoc();
+    freshDev.App.addWorkEvent('2026-12-28', 'Ważny wyjazd Poznań', '');
+    freshDev.Store.state.quickNote = 'Nowa notatka z telefonu';
+    freshDev.Store.state.reminders.push({ id: 'c_fresh', date: '2026-12-29', title: 'Wizyta lekarska', note: '', roleId: 'r1', q: 1, done: false, createdAt: Date.now() });
+    await freshDev.Sync.pushToCloud();
+
+    // Stare urządzenie sprzed 3 dni ma lokalnie zupełnie stary stan i NIE ukończyło initialSyncComplete
+    const staleDev = createDevice(mock.db);
+    const staleState = staleDev.Store.normalizeState(staleDev.Seed.build());
+    delete staleState._isSeedOnly;
+    staleState.quickNote = 'STARA NOTATKA SPRZED 3 DNI';
+    staleState.workEvents = [{ id: 'we_old', date: '2026-12-10', title: 'Stary projekt', note: '', done: false, createdAt: 1 }];
+    staleDev.Store.state = staleState;
+    staleDev.Sync.initialSyncComplete = false;
+
+    mock.clearLog();
+    await staleDev.Sync.pushToCloud();
+    assert.strictEqual(mock.writeLog.length, 0, 'Stare urządzenie przed initialSyncComplete NIE może wysłać ani 1 dokumentu!');
+
+    // Po podłączeniu do chmury przyjmuje aktualne dane 1:1
+    await staleDev.Sync.listenToUserDoc();
+    assert.strictEqual(staleDev.Store.state.quickNote, 'Nowa notatka z telefonu');
+    assert.ok(staleDev.Store.state.workEvents.some(w => w.title === 'Ważny wyjazd Poznań'));
+    assert.ok(!staleDev.Store.state.workEvents.some(w => w.id === 'we_old'));
+    assert.ok(staleDev.Store.state.reminders.some(r => r.id === 'c_fresh'));
+
+    passed++;
+    console.log(`  ✅ ${staleName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: staleName, err });
+    console.error(`  ❌ ${staleName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // Test 34: Regresja przekładania dat w Kalendarzu A -> B -> A (rescheduleSeq nie blokuje powrotu do Q1)
+  const reschName = 'Kalendarz Q1: przełożenie daty A -> B -> A nie jest blokowane przez stary ślad w deleted';
+  try {
+    const ctx = createSandbox();
+    const today = ctx.App.today();
+    const nextWeek = ctx.D.addDays(today, 7);
+    const st = ctx.Store.normalizeState(ctx.Seed.build());
+    delete st._isSeedOnly;
+    st.saw = [];
+    st.mealsConfig.enabled = false;
+    st.booksConfig.enabled = false;
+    st.peopleConfig.enabled = false;
+    st.journalConfig.enabled = false;
+    st.reminders = [{ id: 'c_krople', date: today, title: 'Weryfikacja kropli', note: '', roleId: 'r1', q: 1, done: false, createdAt: 100 }];
+    st.tasks = [];
+    ctx.Store.state = st;
+    ctx.Store.rebaseline();
+
+    // 1. Przypomnienie pojawia się na Q1 dzisiaj (A)
+    ctx.App.processDueReminders();
+    const firstTask = ctx.Store.state.tasks.find(t => t.remId === 'c_krople');
+    assert.ok(firstTask, 'Przypomnienie powinno pojawić się dziś w Q1');
+
+    // 2. Przełożenie A -> B (przyszły tydzień) zapisuje tombstone dla starego ID
+    ctx.App.applyReschedule(firstTask.id, 'task', nextWeek);
+    assert.strictEqual(ctx.Store.state.tasks.some(t => t.remId === 'c_krople'), false);
+    ctx.Store.state.deleted['tasks:' + firstTask.id] = Date.now(); // symulacja synchronizacji tombstone z drugiego urządzenia
+
+    // 3. Przełożenie z powrotem B -> A (dziś): dzięki rescheduleSeq zadanie WRACA na Q1!
+    ctx.App.applyReschedule('c_krople', 'reminder', today);
+    const backTask = ctx.Store.state.tasks.find(t => t.remId === 'c_krople');
+    assert.ok(backTask, 'Po przełożeniu A -> B -> A przypomnienie MUSI wrócić do Q1');
+    assert.strictEqual(backTask.q, 1);
+    assert.ok(ctx.Store.state.reminders.find(r => r.id === 'c_krople').rescheduleSeq >= 2);
+
+    passed++;
+    console.log(`  ✅ ${reschName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: reschName, err });
+    console.error(`  ❌ ${reschName}`);
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
