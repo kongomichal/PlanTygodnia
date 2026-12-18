@@ -354,6 +354,24 @@ const Sync = {
       // Urządzenie nie miało żadnych niewysłanych zmian lokalnych — chmura jest w 100% źródłem prawdy!
       nextState = store.normalizeState(JSON.parse(JSON.stringify(cloudData)));
       delete nextState._isSeedOnly;
+      // Jeśli lokalny Szybki Notatnik miał inną niepustą treść niż chmura — zachowaj ją w Historii wersji!
+      const localQn = String((local && local.quickNote) || '').trim();
+      const cloudQn = String(nextState.quickNote || '').trim();
+      if (!local._isSeedOnly && localQn && localQn !== cloudQn) {
+        const now = new Date();
+        const savedAt = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        nextState.quickNoteHistory = [
+          {
+            id: 'qnh_rem_' + Date.now(),
+            html: local.quickNote,
+            savedAt,
+            reason: 'Lokalna wersja sprzed pobrania z chmury',
+            createdAt: Date.now()
+          },
+          ...(nextState.quickNoteHistory || [])
+        ].slice(0, 25);
+        nextState = store.normalizeState(nextState);
+      }
       shouldPushBack = false;
     } else {
       // Urządzenie ma lokalne zmiany wprowadzone np. offline — scal oba stany bez utraty danych

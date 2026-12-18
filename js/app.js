@@ -6667,7 +6667,11 @@ const App = {
       clearBtn.style.display = hasText ? '' : 'none';
     }
 
+    const prevHtml = String(Store.state.quickNote || '');
     const cleanHtml = hasText ? this.sanitizeQuickNoteHtml(editor.innerHTML) : '';
+    if (prevHtml.trim() && prevHtml.trim() !== cleanHtml.trim() && (prevHtml.length - cleanHtml.length) >= 40) {
+      this.pushQuickNoteHistorySnapshot(prevHtml, 'Przed większą zmianą w notatniku');
+    }
     Store.state.quickNote = cleanHtml;
     if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
     Store.state.fieldStamps['quickNote'] = Date.now();
@@ -6676,6 +6680,9 @@ const App = {
     clearTimeout(this._quickPadSaveTimer);
     this._quickPadSaveTimer = setTimeout(() => {
       this._quickPadSaveTimer = null;
+      if (cleanHtml.trim()) {
+        Store.saveLocalBackup('Zapis Szybkiego Notatnika');
+      }
       if (window.Sync && typeof window.Sync.pushToCloud === 'function') {
         window.Sync.pushToCloud();
       }
@@ -6737,10 +6744,96 @@ const App = {
     boldBtn.classList.toggle('active', isBold);
   },
 
+  pushQuickNoteHistorySnapshot(html, reason = 'Kopia notatnika') {
+    const clean = String(html || '').trim();
+    if (!clean) return;
+    if (!Array.isArray(Store.state.quickNoteHistory)) Store.state.quickNoteHistory = [];
+    if (Store.state.quickNoteHistory.length > 0 && String(Store.state.quickNoteHistory[0].html || '').trim() === clean) return;
+    const now = new Date();
+    const savedAt = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    Store.state.quickNoteHistory.unshift({
+      id: 'qnh_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      html: String(html),
+      savedAt,
+      reason,
+      createdAt: Date.now()
+    });
+    if (Store.state.quickNoteHistory.length > 25) {
+      Store.state.quickNoteHistory = Store.state.quickNoteHistory.slice(0, 25);
+    }
+  },
+
+  openQuickNoteHistoryModal() {
+    const root = document.getElementById('modalRoot');
+    if (!root) return;
+    const list = Array.isArray(Store.state.quickNoteHistory) ? Store.state.quickNoteHistory : [];
+    root.innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) App.closeModal()">
+        <div class="modal" style="max-width:640px;">
+          <div class="modal-header">
+            <div>
+              <h3 style="font-size:1.05rem; font-weight:800;">🕒 Historia wersji Szybkiego Notatnika (${list.length})</h3>
+              <p style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+                Każda wersja przy konflikcie między telefonem a komputerem oraz przed wyczyszczeniem zapisuje się tutaj automatycznie i synchronizuje w chmurze.
+              </p>
+            </div>
+            <button type="button" class="btn" onclick="App.closeModal()">✕</button>
+          </div>
+          ${list.length ? `
+            <div style="display:flex; flex-direction:column; gap:10px; max-height:60vh; overflow-y:auto;">
+              ${list.map(snap => `
+                <div style="padding:12px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md);">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                    <div style="font-size:0.76rem; font-weight:800; color:var(--text-muted);">
+                      🕒 ${this.esc(snap.savedAt || 'Zapisana wersja')} · ${this.esc(snap.reason || 'Kopia')}
+                    </div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                      <button type="button" class="btn btn-primary" style="padding:4px 10px; font-size:0.74rem;" onclick="App.restoreQuickNoteSnapshot('${this.esc(snap.id)}', 'replace')">↩️ Przywróć</button>
+                      <button type="button" class="btn" style="padding:4px 10px; font-size:0.74rem;" onclick="App.restoreQuickNoteSnapshot('${this.esc(snap.id)}', 'append')">➕ Dopisz pod obecną</button>
+                    </div>
+                  </div>
+                  <div style="padding:10px 12px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); font-size:0.84rem; line-height:1.55; max-height:160px; overflow-y:auto; white-space:pre-wrap; word-break:break-word;">${this.sanitizeQuickNoteHtml(snap.html) || this.esc(String(snap.html || '').replace(/<[^>]+>/g, ' ').trim())}</div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div style="padding:20px 8px; text-align:center; color:var(--text-dim); font-size:0.84rem;">
+              Brak starszych wersji w historii notatnika. Od teraz każda wersja przy konflikcie lub czyszczeniu trafi tutaj automatycznie.
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  },
+
+  restoreQuickNoteSnapshot(snapId, mode = 'replace') {
+    const snap = (Store.state.quickNoteHistory || []).find(h => h && h.id === snapId);
+    if (!snap) return;
+    const cur = String(Store.state.quickNote || '').trim();
+    if (cur && cur !== String(snap.html || '').trim()) {
+      this.pushQuickNoteHistorySnapshot(Store.state.quickNote, 'Przed przywróceniem starszej wersji');
+    }
+    if (mode === 'append' && cur) {
+      Store.state.quickNote = `${Store.state.quickNote}<br><br>${snap.html}`;
+    } else {
+      Store.state.quickNote = snap.html;
+    }
+    if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
+    Store.state.fieldStamps['quickNote'] = Date.now();
+    this.save();
+    this.closeModal();
+    this.renderQuickPad();
+    this.showToast(mode === 'append' ? '➕ Dopisano wersję z historii do Notatnika!' : '↩️ Przywrócono wersję Szybkiego Notatnika!');
+  },
+
   clearQuickPad() {
     const editor = document.getElementById('quickPadEditor');
     if (editor && !(editor.textContent || '').trim()) return;
     if (!confirm('Czy na pewno chcesz wyczyścić całą zawartość Szybkiego Notatnika?')) return;
+    if (Store.state.quickNote && Store.state.quickNote.trim()) {
+      this.pushQuickNoteHistorySnapshot(Store.state.quickNote, 'Przed wyczyszczeniem notatnika');
+      Store.saveLocalBackup('Przed wyczyszczeniem notatnika');
+    }
     Store.state.quickNote = '';
     if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
     Store.state.fieldStamps['quickNote'] = Date.now();

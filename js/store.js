@@ -252,6 +252,25 @@ const Store = {
     if (!Array.isArray(s.goalsArchive)) s.goalsArchive = [];
     if (!s.goals || typeof s.goals !== 'object') s.goals = def.goals;
     if (typeof s.quickNote !== 'string') s.quickNote = '';
+    if (!Array.isArray(s.quickNoteHistory)) s.quickNoteHistory = [];
+    const seenQnh = new Set();
+    s.quickNoteHistory = s.quickNoteHistory
+      .filter(h => h && typeof h === 'object' && typeof h.html === 'string' && h.html.trim())
+      .map((h, idx) => ({
+        id: String(h.id || ('qnh_' + idx)),
+        html: String(h.html),
+        savedAt: String(h.savedAt || ''),
+        reason: String(h.reason || 'Kopia notatnika'),
+        createdAt: Number(h.createdAt) || 1
+      }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .filter(h => {
+        const key = h.html.trim();
+        if (seenQnh.has(key)) return false;
+        seenQnh.add(key);
+        return true;
+      })
+      .slice(0, 25);
     if (typeof s.welcomeAckDay !== 'string') s.welcomeAckDay = '';
     s.studyPlanJan2027ImportedV1 = Boolean(s.studyPlanJan2027ImportedV1);
     delete s.quickNotePos;
@@ -931,6 +950,30 @@ const Store = {
     if (tqb > tqa) out.quickNote = vqb;
     else if (tqa > tqb) out.quickNote = vqa;
     else out.quickNote = (vqb !== '' ? vqb : vqa);
+
+    // OCHRONA PRZED UTRATĄ NOTATEK: scal historię wersji notatnika z obu urządzeń
+    // i jeśli oba urządzenia miały RÓŻNE niepuste wersje quickNote, ZAWSZE zachowaj przegraną wersję w quickNoteHistory!
+    const mergedQnh = [...(ca.quickNoteHistory || []), ...(cb.quickNoteHistory || [])];
+    const trimA = vqa.trim();
+    const trimB = vqb.trim();
+    if (trimA && trimB && trimA !== trimB) {
+      const loserHtml = (out.quickNote === vqa) ? vqb : vqa;
+      const loserTs = (out.quickNote === vqa) ? (tqb || ca.updatedAt || 1) : (tqa || cb.updatedAt || 1);
+      let hash = 0;
+      for (let i = 0; i < loserHtml.length; i++) {
+        hash = ((hash << 5) - hash + loserHtml.charCodeAt(i)) | 0;
+      }
+      const d = new Date(loserTs > 1000000000 ? loserTs : 1700000000000);
+      const savedAt = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      mergedQnh.unshift({
+        id: 'qnh_c_' + Math.abs(hash).toString(36),
+        html: loserHtml,
+        savedAt,
+        reason: 'Wersja z drugiego urządzenia (konflikt synchronizacji)',
+        createdAt: loserTs
+      });
+    }
+    out.quickNoteHistory = mergedQnh;
 
     const tha = fa['horizonDays'] || 0;
     const thb = fb['horizonDays'] || 0;

@@ -1518,6 +1518,29 @@ test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), br
     assert.strictEqual(mergedJ.journalEntries[0].awesome, 'Bardzo ważny wpis z komputera', 'Niepusta odpowiedź nie może zniknąć przez puste pole');
     assert.strictEqual(mergedJ.journalEntries[0].summary, 'Dopisek');
 
+    // 32. Konflikt Szybkiego Notatnika między komputerem a telefonem NIE kasuje przegranej wersji — trafia do quickNoteHistory! (v22.0)
+    const notePhone = JSON.parse(JSON.stringify(morningState));
+    notePhone.quickNote = 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU';
+    notePhone.fieldStamps = { quickNote: 1700000010000 };
+
+    const noteComp = JSON.parse(JSON.stringify(morningState));
+    noteComp.quickNote = 'Stary tekst z komputera z jedną spacją ';
+    noteComp.fieldStamps = { quickNote: 1700000020000 }; // nowszy stempel na komputerze
+
+    const mergedNote = ctx.Store.merge(noteComp, notePhone);
+    assert.strictEqual(mergedNote.quickNote, 'Stary tekst z komputera z jedną spacją ');
+    assert.ok(mergedNote.quickNoteHistory.some(h => h.html === 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU'), 'Przegrana wersja notatnika MUSI trafić do quickNoteHistory!');
+    assert.strictEqual(ctx.Store.sig(mergedNote), ctx.Store.sig(ctx.Store.merge(mergedNote, mergedNote)), 'Sygnatura po konflikcie notatnika musi być stabilna');
+
+    // Otwarcie modalu 🕒 Historia i przywrócenie / dopisanie notatki
+    ctx.Store.state = mergedNote;
+    ctx.App.openQuickNoteHistoryModal();
+    const qnhHtml = ctx._elements.get('modalRoot').innerHTML;
+    assert.ok(qnhHtml.includes('EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU'));
+    const snapId = mergedNote.quickNoteHistory.find(h => h.html === 'EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU').id;
+    ctx.App.restoreQuickNoteSnapshot(snapId, 'append');
+    assert.ok(ctx.Store.state.quickNote.includes('Stary tekst z komputera') && ctx.Store.state.quickNote.includes('EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU'));
+
     passed++;
     console.log(`  ✅ ${name}`);
   } catch (err) {
