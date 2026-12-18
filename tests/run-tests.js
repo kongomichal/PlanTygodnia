@@ -1541,6 +1541,31 @@ test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), br
     ctx.App.restoreQuickNoteSnapshot(snapId, 'append');
     assert.ok(ctx.Store.state.quickNote.includes('Stary tekst z komputera') && ctx.Store.state.quickNote.includes('EKSTREMALNIE WAŻNE NOTATKI Z TELEFONU'));
 
+    // 33. Kopie zapasowe na iOS/telefonie: hashowanie sig (zamiast pełnego JSON) i automatyczne zwalnianie miejsca przy QuotaExceededError (v22.1)
+    const origSetItem = ctx.localStorage.setItem.bind(ctx.localStorage);
+    const oldHugeSig = 'X'.repeat(5000);
+    origSetItem(ctx.Store.BACKUPS_KEY, JSON.stringify([
+      { id: 'bk_old_1', savedAt: '2026-12-09 10:00:00', reason: 'Stara 1', sig: oldHugeSig, tasksCount: 1, archiveCount: 1, state: { tasks: [] } },
+      { id: 'bk_old_2', savedAt: '2026-12-09 09:00:00', reason: 'Stara 2', sig: oldHugeSig, tasksCount: 1, archiveCount: 1, state: { tasks: [] } }
+    ]));
+    // Symulujemy limit localStorage: pierwszy zapis z 3 kopiami rzuca QuotaExceededError, ale po wyrzuceniu najstarszej się udaje
+    let quotaThrows = 0;
+    ctx.localStorage.setItem = (k, v) => {
+      if (k === ctx.Store.BACKUPS_KEY && quotaThrows === 0) {
+        quotaThrows++;
+        const err = new Error('QuotaExceededError');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      return origSetItem(k, v);
+    };
+    const bkSaved = ctx.Store.saveLocalBackup('Nowa kopia po błędzie limitu');
+    assert.strictEqual(bkSaved, true, 'saveLocalBackup musi usunąć najstarszą kopię i zapisać najnowszą przy QuotaExceededError');
+    const bksAfter = ctx.Store.getLocalBackups();
+    assert.strictEqual(bksAfter[0].reason, 'Nowa kopia po błędzie limitu');
+    assert.ok(bksAfter[0].sig.length < 32, 'Pole sig w kopii zapasowej musi być krótkim hashem zamiast pełnego JSON');
+    assert.ok(bksAfter.every(b => b.sig.length < 32), 'Stare gigantyczne sig również muszą zostać skompresowane');
+
     passed++;
     console.log(`  ✅ ${name}`);
   } catch (err) {

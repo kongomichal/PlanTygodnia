@@ -19,13 +19,35 @@ const Store = {
     } catch (e) {}
   },
 
+  _hashStr(str) {
+    const s = String(str || '');
+    let h1 = 0xdeadbeef ^ s.length;
+    let h2 = 0x41c6ce57 ^ s.length;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(36) + '_' + (h1 >>> 0).toString(36);
+  },
+
   saveLocalBackup(reason = 'Zapis automatyczny') {
-    if (!this.state || this.state._isSeedOnly) return;
+    if (!this.state || this.state._isSeedOnly) return false;
     try {
       const raw = localStorage.getItem(this.BACKUPS_KEY);
       const list = raw ? JSON.parse(raw) : [];
-      const curSig = this.sig(this.state);
-      if (list.length > 0 && list[0].sig === curSig) return;
+      const curSigHash = this._hashStr(this.sig(this.state));
+
+      // Skompresuj stare gigantyczne pola `sig` z poprzednich wersji, żeby natychmiast zwolnić ~50% miejsca w localStorage
+      list.forEach(item => {
+        if (item && typeof item.sig === 'string' && item.sig.length > 64) {
+          item.sig = this._hashStr(item.sig);
+        }
+      });
+
+      if (list.length > 0 && list[0] && list[0].sig === curSigHash) return false;
 
       const now = new Date();
       const stamp = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
@@ -33,14 +55,28 @@ const Store = {
         id: 'bk_' + Date.now(),
         savedAt: stamp,
         reason,
-        sig: curSig,
+        sig: curSigHash,
         tasksCount: (this.state.tasks || []).length,
         archiveCount: (this.state.archive || []).length,
         state: JSON.parse(JSON.stringify(this.state))
       });
-      while (list.length > 15) list.pop();
-      localStorage.setItem(this.BACKUPS_KEY, JSON.stringify(list));
-    } catch (e) {}
+      while (list.length > 6) list.pop();
+
+      // Jeśli localStorage zbliża się do limitu (np. 5 MB w iOS Safari), usuwaj najstarsze kopie i ponawiaj zapis,
+      // aby NAJNOWSZA kopia zapasowa ZAWSZE się zapisała!
+      while (list.length > 0) {
+        try {
+          localStorage.setItem(this.BACKUPS_KEY, JSON.stringify(list));
+          return true;
+        } catch (quotaErr) {
+          if (list.length <= 1) return false;
+          list.pop();
+        }
+      }
+      return false;
+    } catch (e) {
+      return false;
+    }
   },
 
   getLocalBackups() {
@@ -64,7 +100,23 @@ const Store = {
     }
 
     this.rebaseline();
-    try { localStorage.setItem(this.KEY, JSON.stringify(this.state)); } catch (e) {}
+    try {
+      localStorage.setItem(this.KEY, JSON.stringify(this.state));
+    } catch (e) {
+      // Jeśli localStorage jest pełne (np. stare kopie zjadły limit 5 MB na iOS), zwolnij miejsce usuwając najstarsze kopie i ponów zapis głównego stanu
+      try {
+        const bRaw = localStorage.getItem(this.BACKUPS_KEY);
+        const bList = bRaw ? JSON.parse(bRaw) : [];
+        while (bList.length > 1) {
+          bList.pop();
+          try {
+            localStorage.setItem(this.BACKUPS_KEY, JSON.stringify(bList));
+            localStorage.setItem(this.KEY, JSON.stringify(this.state));
+            break;
+          } catch (e2) {}
+        }
+      } catch (e3) {}
+    }
 
     window.addEventListener('storage', e => {
       if (e.key === this.KEY && e.newValue) {
@@ -1219,7 +1271,23 @@ const Store = {
       // Zapis techniczny (np. synchronizacja z chmury lub przeliczenie delayDays) — nie podbijaj updatedAt starych elementów!
       this.rebaseline();
     }
-    try { localStorage.setItem(this.KEY, JSON.stringify(this.state)); } catch (e) {}
+    try {
+      localStorage.setItem(this.KEY, JSON.stringify(this.state));
+    } catch (e) {
+      // Jeśli localStorage jest pełne (np. stare kopie zjadły limit 5 MB na iOS), zwolnij miejsce usuwając najstarsze kopie i ponów zapis głównego stanu
+      try {
+        const bRaw = localStorage.getItem(this.BACKUPS_KEY);
+        const bList = bRaw ? JSON.parse(bRaw) : [];
+        while (bList.length > 1) {
+          bList.pop();
+          try {
+            localStorage.setItem(this.BACKUPS_KEY, JSON.stringify(bList));
+            localStorage.setItem(this.KEY, JSON.stringify(this.state));
+            break;
+          } catch (e2) {}
+        }
+      } catch (e3) {}
+    }
     if (emit) this.emit();
     const sync = (typeof Sync !== 'undefined' ? Sync : window.Sync);
     if (syncCloud && sync && typeof sync.pushToCloud === 'function') {
