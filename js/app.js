@@ -293,8 +293,8 @@ const App = {
     if (barEl) barEl.classList.toggle('mobile-open', this.mobileQLegendOpen);
     if (btnEl) {
       btnEl.textContent = this.mobileQLegendOpen
-        ? '❓ Ukryj podpowiedź Q1 / Q2 / Q3 / Q4 ▴'
-        : '❓ Kiedy Q1 / Q2 / Q3 / Q4? ▾';
+        ? '❓ Ukryj podpowiedź Q1 / Q2 / Q3 ▴'
+        : '❓ Kiedy Q1 / Q2 / Q3? ▾';
     }
   },
 
@@ -553,8 +553,7 @@ const App = {
     const rows = [
       { q: 1, icon: '🔥', label: 'Q1', desc: 'Pilne pożary, terminy na dziś' },
       { q: 2, icon: '💎', label: 'Q2', desc: 'Głazy: rozwój, studia, zdrowie, cele' },
-      { q: 3, icon: '⚡', label: 'Q3', desc: 'Bieżączka, maile, pranie, porządki' },
-      { q: 4, icon: '🗑️', label: 'Q4', desc: 'Zjadacze czasu (do odrzucenia)' }
+      { q: 3, icon: '⚡', label: 'Q3', desc: 'Bieżączka, maile, pranie, porządki' }
     ];
     return `
       <span class="q-tag-wrap">
@@ -1154,7 +1153,7 @@ const App = {
   cycleQ(id) {
     const t = Store.state.tasks.find(x => x.id === id);
     if (!t) return;
-    t.q = ((t.q || 2) % 4) + 1;
+    t.q = ((Math.min(3, Math.max(1, Number(t.q) || 2))) % 3) + 1;
     this.save();
     this.renderAll();
   },
@@ -2238,8 +2237,7 @@ const App = {
     const meta = [
       { q: 1, title: '🔥 Ćwiartka I: Pilne i Ważne', sub: 'Zrób od razu: kryzysy, pożary, nieprzekraczalne terminy na dziś' },
       { q: 2, title: '💎 Ćwiartka II: Niepilne, ale Ważne', sub: 'Najważniejsze Głazy: rozwój, studia, zdrowie, planowanie, cele ról' },
-      { q: 3, title: '⚡ Ćwiartka III: Pilne, ale Nieważne', sub: 'Bieżączka i konserwacja: maile, pranie, czyszczenie, drobne porządki' },
-      { q: 4, title: '🗑️ Ćwiartka IV: Niepilne i Nieważne', sub: 'Rozpraszacze i zjadacze czasu do odrzucenia' }
+      { q: 3, title: '⚡ Ćwiartka III: Pilne, ale Nieważne', sub: 'Bieżączka i konserwacja: maile, pranie, czyszczenie, drobne porządki' }
     ];
     const today = this.today();
     const tasks = Store.state.tasks.filter(t => (t.year || Store.state.year) === Store.state.year);
@@ -2248,7 +2246,11 @@ const App = {
     if (!gridEl) return;
     gridEl.innerHTML = meta.map(m => {
       const list = tasks
-        .filter(t => (t.q || 2) === m.q)
+        .filter(t => {
+          const rawQ = Number(t.q) || 2;
+          const taskQ = (rawQ === 1 || rawQ === 2 || rawQ === 3) ? rawQ : 3;
+          return taskQ === m.q;
+        })
         .sort((a, b) => {
           const da = a.scheduledDate || today;
           const db = b.scheduledDate || today;
@@ -4915,7 +4917,7 @@ const App = {
   cycleReminderQ(remId) {
     const rem = (Store.state.reminders || []).find(r => r.id === remId);
     if (!rem) return;
-    rem.q = ((rem.q || 2) % 4) + 1;
+    rem.q = ((Math.min(3, Math.max(1, Number(rem.q) || 2))) % 3) + 1;
     const linkedTask = (Store.state.tasks || []).find(t =>
       t.id === rem.activatedTaskId ||
       t.remId === rem.id

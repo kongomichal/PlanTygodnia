@@ -999,6 +999,30 @@ button { cursor: pointer; }
   grid-template-columns: 1fr 1fr;
   gap: 18px;
 }
+.matrix-quads-slot {
+  display: contents;
+}
+.quad-card.quad-notepad {
+  border-top: 4px solid var(--amber);
+  border-left: 1px solid var(--border);
+  margin-bottom: 0;
+  padding: 18px;
+  min-height: 280px;
+}
+.quad-card.quad-notepad:focus-within {
+  border-color: var(--accent);
+  border-top-color: var(--amber);
+  border-left-color: var(--accent);
+}
+.quad-notepad .quick-notepad-head {
+  margin-bottom: 4px;
+  padding-bottom: 8px;
+}
+.quad-notepad .quick-notepad-editor {
+  flex: 1;
+  min-height: 170px;
+  max-height: 380px;
+}
 .quad-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1594,6 +1618,22 @@ button { cursor: pointer; }
   .quick-notepad-editor {
     font-size: 16px;
     min-height: 84px;
+  }
+  .quad-card.quad-notepad {
+    order: -1;
+    min-height: auto;
+    padding: 12px 14px;
+    border-top: 1px solid var(--border);
+    border-left: 4px solid var(--amber);
+  }
+  .quad-card.quad-notepad:focus-within {
+    border-top-color: var(--accent);
+    border-left-color: var(--amber);
+  }
+  .quad-notepad .quick-notepad-editor {
+    flex: 0 0 auto;
+    min-height: 84px;
+    max-height: 220px;
   }
   .quick-add-row .btn-primary {
     padding: 10px 16px;

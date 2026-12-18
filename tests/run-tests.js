@@ -1898,6 +1898,61 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
+  // Test 36: Ekran główny Q1–Q3 + Szybki Notatnik w miejscu Q4 na komputerze, u góry na telefonie (v23.1)
+  const layoutName = 'Układ v23.1: Q1–Q3 bez Q4, Szybki Notatnik w 4. slocie desktop i order:-1 mobile, cycleQ 1->2->3->1';
+  try {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+
+    const homeStart = html.indexOf('id="matrixHomeLayout"');
+    const homeEnd = html.indexOf('id="rollingWeekSection"');
+    assert.ok(homeStart > 0 && homeEnd > homeStart, 'Brak kontenera #matrixHomeLayout przed #rollingWeekSection');
+    const homeBlock = html.slice(homeStart, homeEnd);
+    assert.ok(homeBlock.includes('id="matrixGrid"') && homeBlock.includes('matrix-quads-slot'), '#matrixHomeLayout musi zawierać #matrixGrid z klasą matrix-quads-slot');
+    assert.ok(homeBlock.includes('id="quickPadCard"') && homeBlock.includes('quad-notepad'), '#matrixHomeLayout musi zawierać #quickPadCard z klasą quad-notepad');
+    assert.ok(!html.slice(html.indexOf('id="qLegendBar"'), homeStart).includes('q-tag q4'), 'Ściągawka nad Matrycą nie powinna zawierać Q4');
+
+    assert.ok(/\.matrix-quads-slot\s*\{[^}]*display:\s*contents/s.test(css), 'CSS musi ustawiać display: contents na .matrix-quads-slot');
+    const mobileIdx = css.indexOf('@media (max-width: 768px)', css.indexOf('.matrix-quads-slot'));
+    assert.ok(mobileIdx > 0, 'Brak bloku mobilnego @media (max-width: 768px)');
+    const nextMediaIdx = css.indexOf('@media', mobileIdx + 20);
+    const mobileBlock = css.slice(mobileIdx, nextMediaIdx > mobileIdx ? nextMediaIdx : css.length);
+    assert.ok(/\.quad-card\.quad-notepad\s*\{[^}]*order:\s*-1/s.test(mobileBlock), 'Na telefonie .quad-card.quad-notepad musi mieć order: -1');
+
+    const ctx = createSandbox();
+    const st = ctx.Store.normalizeState(ctx.Seed.build());
+    delete st._isSeedOnly;
+    st.tasks = [
+      { id: 't_q4_legacy', title: 'Stare zadanie Q4', roleId: 'r1', q: 4, scheduledDate: ctx.App.today(), year: st.year, createdAt: 10 },
+      { id: 't_q1_cyc', title: 'Test cyklu Q', roleId: 'r1', q: 1, scheduledDate: ctx.App.today(), year: st.year, createdAt: 11 }
+    ];
+    ctx.Store.state = st;
+    ctx.Store.rebaseline();
+
+    ctx.App.renderMatrix();
+    const gridHtml = ctx._elements.get('matrixGrid').innerHTML;
+    assert.ok(gridHtml.includes('Ćwiartka I') && gridHtml.includes('Ćwiartka II') && gridHtml.includes('Ćwiartka III'), 'Matryca powinna renderować Q1, Q2 i Q3');
+    assert.ok(!gridHtml.includes('Ćwiartka IV'), 'Matryca nie powinna renderować Ćwiartki IV');
+    const q3Pos = gridHtml.indexOf('Ćwiartka III');
+    const legacyPos = gridHtml.indexOf('Stare zadanie Q4');
+    assert.ok(legacyPos > q3Pos, 'Stare zadanie z q:4 musi być widoczne w Q3');
+
+    ctx.App.cycleQ('t_q1_cyc');
+    assert.strictEqual(ctx.Store.state.tasks.find(t => t.id === 't_q1_cyc').q, 2);
+    ctx.App.cycleQ('t_q1_cyc');
+    assert.strictEqual(ctx.Store.state.tasks.find(t => t.id === 't_q1_cyc').q, 3);
+    ctx.App.cycleQ('t_q1_cyc');
+    assert.strictEqual(ctx.Store.state.tasks.find(t => t.id === 't_q1_cyc').q, 1);
+
+    passed++;
+    console.log(`  ✅ ${layoutName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: layoutName, err });
+    console.error(`  ❌ ${layoutName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
   console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
   if (failed > 0) {
     process.exit(1);

@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=23.0">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=23.0">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=23.0">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=23.0">
-  <link rel="manifest" href="manifest.webmanifest?v=23.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=23.1">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=23.1">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=23.1">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=23.1">
+  <link rel="manifest" href="manifest.webmanifest?v=23.1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=23.0">
+  <link rel="stylesheet" href="css/style.css?v=23.1">
 
   <script>
     (function () {
-      const APP_VERSION = '23.0';
+      const APP_VERSION = '23.1';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=23.0" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=23.1" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -388,59 +388,58 @@
       <!-- ==================== WIDOK GŁÓWNY: NOTATNIK + MATRYCA EISENHOWERA + PRZESUWANY WIDOK TYGODNIOWY ==================== -->
       <section id="view_matrix" class="tab-section">
 
-        <!-- Zwięzła ściągawka Q1–Q4 (na komputerze 1 cienka linia, na telefonie rozwijana) -->
+        <!-- Zwięzła ściągawka Q1–Q3 (na komputerze 1 cienka linia, na telefonie rozwijana) -->
         <button type="button" class="mobile-q-legend-toggle" id="mobileQLegendToggleBtn"
           onclick="App.toggleMobileQLegend()">
-          ❓ Kiedy Q1 / Q2 / Q3 / Q4? ▾
+          ❓ Kiedy Q1 / Q2 / Q3? ▾
         </button>
         <div class="q-legend-bar" id="qLegendBar">
           <span class="q-legend-item"><span class="q-tag q1">Q1</span> 🔥 Pilne pożary i deadliny na dziś</span>
           <span class="q-legend-item"><span class="q-tag q2">Q2</span> 💎 Głazy: rozwój, studia, zdrowie, cele</span>
           <span class="q-legend-item"><span class="q-tag q3">Q3</span> ⚡ Bieżączka, maile, pranie, porządki</span>
-          <span class="q-legend-item"><span class="q-tag q4">Q4</span> 🗑️ Zjadacze czasu (do odrzucenia)</span>
         </div>
 
-        <!-- Szybki Notatnik na stałe na górze ekranu głównego -->
-        <div class="quick-notepad-card" id="quickPadCard">
-          <div class="quick-notepad-head">
-            <div class="quick-notepad-title-wrap">
-              <span class="quick-notepad-title">📝 Szybki Notatnik</span>
-              <span class="quick-notepad-sub">Luźne notatki i rzeczy do zrobienia w biegu (bez przypisywania kategorii)</span>
+        <!-- Główna Matryca 2×2: Q1, Q2, Q3 + Szybki Notatnik w miejscu Q4 (na telefonie Notatnik na samej górze dzięki CSS order: -1) -->
+        <div class="matrix-2x2 matrix-home-layout" id="matrixHomeLayout" style="margin-bottom:24px;">
+          <div class="matrix-quads-slot" id="matrixGrid"></div>
+          <div class="quick-notepad-card quad-card quad-notepad" id="quickPadCard">
+            <div class="quick-notepad-head">
+              <div class="quick-notepad-title-wrap">
+                <span class="quick-notepad-title">📝 Szybki Notatnik</span>
+                <span class="quick-notepad-sub">Luźne notatki i rzeczy do zrobienia w biegu</span>
+              </div>
+              <div class="quick-notepad-actions">
+                <button type="button" class="btn quick-pad-bold-btn" id="quickPadBoldBtn"
+                  onmousedown="event.preventDefault(); App.toggleQuickPadBold();"
+                  title="Pogrub zaznaczony tekst lub włącz pogrubione pisanie (Cmd/Ctrl + B)">
+                  <strong>B</strong> Pogrub
+                </button>
+                <button type="button" class="btn quick-pad-tool-btn"
+                  onmousedown="event.preventDefault(); App.insertQuickPadBullet();"
+                  title="Wstaw wypunktowanie (•)">
+                  • Punkt
+                </button>
+                <button type="button" class="btn quick-pad-tool-btn" id="quickPadHistoryBtn"
+                  onclick="App.openQuickNoteHistoryModal()"
+                  title="Historia wersji Szybkiego Notatnika (odzyskaj poprzednie notatki)">
+                  🕒 Historia
+                </button>
+                <button type="button" class="btn quick-pad-tool-btn" id="quickPadClearBtn"
+                  onclick="App.clearQuickPad()"
+                  title="Wyczyść zawartość szybkiego notatnika">
+                  Wyczyść
+                </button>
+              </div>
             </div>
-            <div class="quick-notepad-actions">
-              <button type="button" class="btn quick-pad-bold-btn" id="quickPadBoldBtn"
-                onmousedown="event.preventDefault(); App.toggleQuickPadBold();"
-                title="Pogrub zaznaczony tekst lub włącz pogrubione pisanie (Cmd/Ctrl + B)">
-                <strong>B</strong> Pogrub
-              </button>
-              <button type="button" class="btn quick-pad-tool-btn"
-                onmousedown="event.preventDefault(); App.insertQuickPadBullet();"
-                title="Wstaw wypunktowanie (•)">
-                • Punkt
-              </button>
-              <button type="button" class="btn quick-pad-tool-btn" id="quickPadHistoryBtn"
-                onclick="App.openQuickNoteHistoryModal()"
-                title="Historia wersji Szybkiego Notatnika (odzyskaj poprzednie notatki)">
-                🕒 Historia
-              </button>
-              <button type="button" class="btn quick-pad-tool-btn" id="quickPadClearBtn"
-                onclick="App.clearQuickPad()"
-                title="Wyczyść zawartość szybkiego notatnika">
-                Wyczyść
-              </button>
-            </div>
+            <div id="quickPadEditor" class="quick-notepad-editor is-empty" contenteditable="true"
+              data-placeholder="Wpisz szybką notatkę, temat, numer lub rzecz do zrobienia w biegu... (zaznacz tekst lub kliknij „B Pogrub”, aby wyróżnić najważniejsze)"
+              oninput="App.onQuickPadInput()"
+              onblur="App.onQuickPadBlur()"
+              onkeyup="App.updateQuickPadToolbarState()"
+              onmouseup="App.updateQuickPadToolbarState()"
+              onpaste="App.onQuickPadPaste(event)"></div>
           </div>
-          <div id="quickPadEditor" class="quick-notepad-editor is-empty" contenteditable="true"
-            data-placeholder="Wpisz szybką notatkę, temat, numer lub rzecz do zrobienia w biegu... (zaznacz tekst lub kliknij „B Pogrub”, aby wyróżnić najważniejsze)"
-            oninput="App.onQuickPadInput()"
-            onblur="App.onQuickPadBlur()"
-            onkeyup="App.updateQuickPadToolbarState()"
-            onmouseup="App.updateQuickPadToolbarState()"
-            onpaste="App.onQuickPadPaste(event)"></div>
         </div>
-
-        <!-- Główna Matryca Eisenhowera -->
-        <div class="matrix-2x2" id="matrixGrid" style="margin-bottom:24px;"></div>
 
         <!-- Przesuwający się widok tygodniowy (co mam zrobić każdego kolejnego dnia — automatycznie przesuwa się o miniony dzień) -->
         <div class="section-box" id="rollingWeekSection" style="margin-bottom:24px;">
@@ -794,14 +793,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=23.0"></script>
+  <script src="js/firebase-config.js?v=23.1"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=23.0"></script>
-  <script src="js/seed.js?v=23.0"></script>
-  <script src="js/sync.js?v=23.0"></script>
-  <script src="js/store.js?v=23.0"></script>
-  <script src="js/app.js?v=23.0"></script>
+  <script src="js/utils.js?v=23.1"></script>
+  <script src="js/seed.js?v=23.1"></script>
+  <script src="js/sync.js?v=23.1"></script>
+  <script src="js/store.js?v=23.1"></script>
+  <script src="js/app.js?v=23.1"></script>
 
   <script>
     window.handleAuthAction = async function (type) {
