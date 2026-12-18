@@ -2,10 +2,23 @@
 
 /* ============ Daty (format YYYY-MM-DD, czas lokalny) ============ */
 const D = {
+  DAY_START_HOUR: 4,
   pad: n => String(n).padStart(2, '0'),
   toStr(d) { return `${d.getFullYear()}-${D.pad(d.getMonth() + 1)}-${D.pad(d.getDate())}`; },
   parse(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); },
-  today() { return D.toStr(new Date()); },
+  // Nowa doba aplikacji zaczyna się o 04:00 czasu lokalnego (między 00:00 a 03:59 trwa jeszcze poprzedni dzień)
+  today(nowDate = new Date()) {
+    const dt = (nowDate instanceof Date && !isNaN(nowDate.getTime())) ? nowDate : new Date(nowDate);
+    const shifted = new Date(dt.getTime() - D.DAY_START_HOUR * 60 * 60 * 1000);
+    return D.toStr(shifted);
+  },
+  // Przelicza HH:MM na minuty od początku doby (04:00 = 0 min, 20:00 = 960 min, 01:30 = 1290 min, 03:59 = 1439 min)
+  toDayMinutes(hhmm) {
+    const parts = String(hhmm || '').split(':').map(Number);
+    if (parts.length !== 2 || parts.some(isNaN)) return 0;
+    const mins = (parts[0] * 60 + parts[1]) - (D.DAY_START_HOUR * 60);
+    return mins < 0 ? mins + 1440 : mins;
+  },
   addDays(s, n) { const d = D.parse(s); d.setDate(d.getDate() + n); return D.toStr(d); },
   addMonths(s, n, anchor) {
     const d = D.parse(s);

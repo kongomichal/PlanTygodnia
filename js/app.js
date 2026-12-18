@@ -10,9 +10,13 @@ const App = {
   workCalYear: new Date().getFullYear(),
   workCalMonth: new Date().getMonth(),
 
-  today() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  today(nowDate = new Date()) {
+    if (typeof D !== 'undefined' && typeof D.today === 'function') {
+      return D.today(nowDate);
+    }
+    const dt = (nowDate instanceof Date && !isNaN(nowDate.getTime())) ? nowDate : new Date(nowDate);
+    const shifted = new Date(dt.getTime() - 4 * 60 * 60 * 1000);
+    return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, '0')}-${String(shifted.getDate()).padStart(2, '0')}`;
   },
 
   init() {
@@ -55,9 +59,10 @@ const App = {
       this.ensureImportedBooks();
       this.ensureImportedStudyPlanJan2027();
     }
+    this._lastKnownToday = this.today();
     this.renderAll();
 
-    // Automatyczne dobudzenie przypomnień z Ostrzenia Piły po osiągnięciu ustawionej godziny (np. 20:00)
+    // Automatyczne dobudzenie przypomnień z Ostrzenia Piły, Dziennika oraz przejścia doby o 04:00
     if (typeof document !== 'undefined' && !this._sawVisibilityBound) {
       this._sawVisibilityBound = true;
       document.addEventListener('visibilitychange', () => {
@@ -73,8 +78,11 @@ const App = {
     let authAct = false;
     try { authAct = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
     if (authAct && window.Sync && !window.Sync.initialSyncComplete) return;
+    const curToday = this.today();
+    const dayChanged = Boolean(this._lastKnownToday && this._lastKnownToday !== curToday);
+    this._lastKnownToday = curToday;
     const spawned = this.processDueReminders();
-    if (spawned) this.renderAll();
+    if (spawned || dayChanged) this.renderAll();
   },
 
   initTheme() {
@@ -1277,7 +1285,8 @@ const App = {
 
     const delay = Math.max(0, D.diff(today, t.scheduledDate || today));
     const now = new Date();
-    const stamp = `${today} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+    const realDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const stamp = `${realDateStr} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
     Store.state.archive.unshift({
       id: 'ar_' + Date.now(),
       sourceTaskId: t.id,
@@ -1373,11 +1382,20 @@ const App = {
     return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
   },
 
+  isTimeBeforeStart(nowHHMM, startTime) {
+    if (!startTime) return false;
+    if (typeof D !== 'undefined' && typeof D.toDayMinutes === 'function') {
+      return D.toDayMinutes(nowHHMM) < D.toDayMinutes(startTime);
+    }
+    return nowHHMM < startTime;
+  },
+
   processDueReminders(overrideNow = null) {
-    const today = this.today();
+    const isDateOverride = (overrideNow instanceof Date && !isNaN(overrideNow.getTime()));
+    const today = isDateOverride ? this.today(overrideNow) : this.today();
     const nowHHMM = (typeof overrideNow === 'string' && this.normalizeSawStartTime(overrideNow))
       ? this.normalizeSawStartTime(overrideNow)
-      : this.getNowTimeHHMM((overrideNow instanceof Date && !isNaN(overrideNow.getTime())) ? overrideNow : new Date());
+      : this.getNowTimeHHMM(isDateOverride ? overrideNow : new Date());
     let changed = false;
     let spawnedNewTask = false;
 
@@ -1467,7 +1485,7 @@ const App = {
       const pendingDates = dueDates.filter(cur => {
         if (startTime) {
           const activationDate = leadDays > 0 ? D.addDays(cur, -leadDays) : cur;
-          if (activationDate === today && nowHHMM < startTime) return false;
+          if (activationDate === today && this.isTimeBeforeStart(nowHHMM, startTime)) return false;
         }
         const spawnKey = startTime ? `${cur}@${startTime}` : cur;
         const taskId = startTime ? `t_saw_${s.id}_${cur}_${startTime.replace(':', '')}` : `t_saw_${s.id}_${cur}`;
@@ -1790,7 +1808,7 @@ const App = {
       const hasUnfinishedJournal = (Store.state.tasks || []).some(t => t && t.isJournalTask);
       const jActDays = Array.isArray(jc.activeDays) ? jc.activeDays : [0, 1, 2, 3, 4, 5, 6];
       const jStartTime = this.normalizeSawStartTime(jc.startTime);
-      const jTimeReady = !jStartTime || nowHHMM >= jStartTime;
+      const jTimeReady = !jStartTime || !this.isTimeBeforeStart(nowHHMM, jStartTime);
       const jSpawnKey = jStartTime ? `${today}@${jStartTime}` : today;
       const jTaskId = jStartTime ? `t_journal_${today}_${jStartTime.replace(':', '')}` : `t_journal_${today}`;
       const jWasDeleted = Boolean(Store.state.deleted && Store.state.deleted['tasks:' + jTaskId]);
@@ -2536,7 +2554,7 @@ const App = {
         if (t.sawId !== s.id) return true;
         const tDate = t.sawDate || t.scheduledDate || today;
         const activationDate = leadDays > 0 ? D.addDays(tDate, -leadDays) : tDate;
-        if (activationDate === today && nowHHMM < normTime) {
+        if (activationDate === today && this.isTimeBeforeStart(nowHHMM, normTime)) {
           removedDates.push(tDate);
           return false;
         }
@@ -8778,7 +8796,7 @@ const App = {
     jc.startTime = norm;
     const today = this.today();
     const nowHHMM = this.getNowTimeHHMM();
-    if (norm && nowHHMM < norm) {
+    if (norm && this.isTimeBeforeStart(nowHHMM, norm)) {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !(t && t.isJournalTask && (t.journalDate || t.scheduledDate) === today));
       if (Array.isArray(jc.spawnedDates)) {
         jc.spawnedDates = jc.spawnedDates.filter(k => k !== today && !String(k).startsWith(today + '@'));

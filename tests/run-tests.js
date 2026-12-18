@@ -1606,6 +1606,68 @@ test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), br
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
+  // Test 32: Nowa doba zaczyna się o godzinie 4:00 (powiadomienia z 19.12 pojawiają się dopiero od 04:00, nie o 00:00) (v22.3)
+  const dayName = 'Nowa doba zaczyna się o 04:00 (powiadomienia z następnego dnia dopiero od 04:00)';
+  try {
+    const ctx = createSandbox();
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.tasks = [];
+    raw.saw = [];
+    raw.mealsConfig.enabled = false;
+    raw.booksConfig.enabled = false;
+    raw.peopleConfig.enabled = false;
+    raw.journalConfig = {
+      enabled: true,
+      activeDays: [0, 1, 2, 3, 4, 5, 6],
+      startTime: '20:00',
+      q: 2,
+      roleId: 'r2',
+      doneDates: [],
+      dismissedDates: [],
+      spawnedDates: []
+    };
+    raw.reminders = [
+      { id: 'c_dec19', date: '2026-12-19', title: 'Przypomnienie z 19.12', note: '', roleId: 'r2', q: 1, done: false, createdAt: 100 }
+    ];
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    // 1. D.today / App.today przesunięte na 04:00
+    assert.strictEqual(ctx.D.today(new Date(2026, 11, 19, 0, 1)), '2026-12-18');
+    assert.strictEqual(ctx.D.today(new Date(2026, 11, 19, 3, 59)), '2026-12-18');
+    assert.strictEqual(ctx.D.today(new Date(2026, 11, 19, 4, 0)), '2026-12-19');
+    assert.strictEqual(ctx.App.today(new Date(2026, 11, 19, 3, 59)), '2026-12-18');
+    assert.strictEqual(ctx.App.today(new Date(2026, 11, 19, 4, 0)), '2026-12-19');
+
+    // 2. Przypomnienie z 19.12 NIE wskakuje o 00:30 ani o 03:59 — dopiero o 04:00!
+    ctx.App.processDueReminders(new Date(2026, 11, 19, 0, 30));
+    assert.strictEqual(ctx.Store.state.tasks.some(t => t.remId === 'c_dec19'), false, 'O 00:30 przypomnienie z 19.12 nie może się pojawić');
+
+    ctx.App.processDueReminders(new Date(2026, 11, 19, 3, 59));
+    assert.strictEqual(ctx.Store.state.tasks.some(t => t.remId === 'c_dec19'), false, 'O 03:59 przypomnienie z 19.12 nie może się pojawić');
+
+    // 3. O 01:30 wieczorny Dziennik (20:00) z 18.12 jest nadal aktywny (nie jest traktowany jako "przed 20:00")
+    assert.strictEqual(ctx.App.isTimeBeforeStart('01:30', '20:00'), false, '01:30 w nocy jest po 20:00 tej samej doby logicznej');
+    assert.ok(ctx.Store.state.tasks.some(t => t.isJournalTask && t.journalDate === '2026-12-18'), 'Dziennik z 18.12 powinien działać po północy do 03:59');
+
+    // 4. O 04:00 zaczyna się 19.12: przypomnienie z 19.12 się pojawia, a nowy Dziennik z 19.12 czeka do 20:00
+    ctx.Store.state.tasks = ctx.Store.state.tasks.filter(t => !t.isJournalTask);
+    ctx.Store.state.journalConfig.doneDates.push('2026-12-18');
+    ctx.App.processDueReminders(new Date(2026, 11, 19, 4, 0));
+    assert.ok(ctx.Store.state.tasks.some(t => t.remId === 'c_dec19'), 'O 04:00 przypomnienie z 19.12 musi się pojawić');
+    assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask && t.journalDate === '2026-12-19'), false, 'Dziennik z 19.12 o 04:00 musi poczekać do 20:00');
+    assert.strictEqual(ctx.App.isTimeBeforeStart('04:00', '20:00'), true);
+
+    passed++;
+    console.log(`  ✅ ${dayName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: dayName, err });
+    console.error(`  ❌ ${dayName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
   console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
   if (failed > 0) {
     process.exit(1);
