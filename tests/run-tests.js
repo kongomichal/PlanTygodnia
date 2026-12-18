@@ -1566,6 +1566,37 @@ test('Harmonogram nauki i licencjatu (23 przypomnienia Q1 / Umysł & Studia), br
     assert.ok(bksAfter[0].sig.length < 32, 'Pole sig w kopii zapasowej musi być krótkim hashem zamiast pełnego JSON');
     assert.ok(bksAfter.every(b => b.sig.length < 32), 'Stare gigantyczne sig również muszą zostać skompresowane');
 
+    // 34. Kopie zapasowe w chmurze Firestore (osobne dokumenty users/plan_v2_bk_* + przywracanie) (v22.2)
+    const cloudStore = new Map();
+    ctx.Sync.db = {
+      collection: () => ({
+        doc: (id) => ({
+          get: async () => ({ exists: cloudStore.has(id), data: () => (cloudStore.has(id) ? JSON.parse(JSON.stringify(cloudStore.get(id))) : null) }),
+          set: async (val) => { cloudStore.set(id, JSON.parse(JSON.stringify(val))); },
+          delete: async () => { cloudStore.delete(id); }
+        })
+      }),
+      runTransaction: async (fn) => {
+        const tx = {
+          get: async (ref) => ref.get(),
+          set: (ref, val) => { ref.set(val); }
+        };
+        return await fn(tx);
+      }
+    };
+    ctx.Store.state.quickNote = 'WAŻNA NOTATKA W KOPII CHMUROWEJ';
+    const cloudBkOk = await ctx.Sync.saveCloudBackup('Kopia testowa w Firestore');
+    assert.strictEqual(cloudBkOk, true, 'saveCloudBackup musi zapisać dokument w Firestore');
+    assert.strictEqual(ctx.Sync.cloudBackups.length, 1);
+    const bkDocId = ctx.Sync.cloudBackups[0].id;
+    assert.ok(cloudStore.has(bkDocId), 'Osobny dokument kopii musi istnieć w Firestore');
+    assert.ok(cloudStore.has(ctx.Sync.CLOUD_BACKUPS_META_ID), 'Dokument indeksu kopii musi istnieć w Firestore');
+
+    // Symulacja nadpisania quickNote i przywrócenie z kopii chmurowej Firestore
+    ctx.Store.state.quickNote = 'PRZYPADKOWO SKASOWANE';
+    await ctx.Sync.restoreCloudBackup(bkDocId);
+    assert.strictEqual(ctx.Store.state.quickNote, 'WAŻNA NOTATKA W KOPII CHMUROWEJ', 'Przywrócenie z kopii chmurowej musi odzyskać notatkę');
+
     passed++;
     console.log(`  ✅ ${name}`);
   } catch (err) {

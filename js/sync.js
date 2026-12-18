@@ -6,6 +6,8 @@
  */
 const Sync = {
   PRIMARY_DOC_ID: 'plan_v2_main',
+  CLOUD_BACKUPS_META_ID: 'plan_v2_backups_meta',
+  CLOUD_BACKUP_PREFIX: 'plan_v2_bk_',
   auth: null,
   db: null,
   user: null,
@@ -17,6 +19,8 @@ const Sync = {
   _initialized: false,
   lastCloudData: null,
   lastError: null,
+  cloudBackups: [],
+  cloudBackupsError: null,
   status: 'idle', // 'idle' | 'saving' | 'synced' | 'error' | 'syncing'
 
   init() {
@@ -399,6 +403,7 @@ const Sync = {
       this.lastError = null;
       store.markUnsynced(false);
       this.setStatus('synced');
+      this.ensureDailyCloudBackup();
     }
   },
 
@@ -451,12 +456,20 @@ const Sync = {
       // bezpośrednio z serwera w momencie zapisu, scala zmiany obu urządzeń i zapisuje atomowo.
       // Dzięki temu uśpiony telefon ze starym stanem NIGDY nie nadpisze wpisów (np. Dziennika) z komputera
       // ani nie zakolejkuje ślepego nadpisania offline!
+      let conflictServerSnapshot = null;
       const payload = await this.db.runTransaction(async tx => {
         const freshSnap = await tx.get(docRef);
         const serverData = (freshSnap && freshSnap.exists) ? freshSnap.data() : null;
 
         let merged;
         if (serverData && Array.isArray(serverData.tasks)) {
+          const srvQn = String(serverData.quickNote || '').trim();
+          const locQn = String(local.quickNote || '').trim();
+          const srvJLen = Array.isArray(serverData.journalEntries) ? serverData.journalEntries.length : 0;
+          const locJLen = Array.isArray(local.journalEntries) ? local.journalEntries.length : 0;
+          if ((srvQn && locQn && srvQn !== locQn) || srvJLen > locJLen) {
+            conflictServerSnapshot = JSON.parse(JSON.stringify(serverData));
+          }
           if (local._isSeedOnly && !serverData._isSeedOnly) {
             merged = store.normalizeState(JSON.parse(JSON.stringify(serverData)));
           } else {
@@ -470,6 +483,10 @@ const Sync = {
         tx.set(docRef, cleanPayload);
         return cleanPayload;
       });
+
+      if (conflictServerSnapshot) {
+        this.saveCloudBackup('Stan w chmurze przed scaleniem konfliktu', conflictServerSnapshot).catch(() => {});
+      }
 
       if (finished) return;
       finished = true;
@@ -493,6 +510,7 @@ const Sync = {
         this.dirty = false;
         this.lastError = null;
         this.setStatus('synced');
+        this.ensureDailyCloudBackup();
       } else {
         this.pushAgain = false;
         this.pushToCloud();
@@ -864,6 +882,183 @@ const Sync = {
     }
   },
 
+  /* ---- Kopie zapasowe w chmurze Firestore (osobne dokumenty users/plan_v2_bk_*) ---- */
+  async loadCloudBackupsList() {
+    if (!this.db || !this.user) return [];
+    try {
+      const metaSnap = await this.db.collection('users').doc(this.CLOUD_BACKUPS_META_ID).get();
+      const data = (metaSnap && metaSnap.exists) ? metaSnap.data() : null;
+      this.cloudBackups = (data && Array.isArray(data.items)) ? data.items : [];
+      this.cloudBackupsError = null;
+    } catch (err) {
+      console.warn('Błąd odczytu listy kopii w chmurze:', err);
+      this.cloudBackupsError = (err && err.code ? `${err.code}: ` : '') + (err && err.message ? err.message : String(err));
+    }
+    this.renderCloudBackupsInModal();
+    return this.cloudBackups;
+  },
+
+  async saveCloudBackup(reason = 'Kopia automatyczna w chmurze', stateOverride = null) {
+    if (!this.db || !this.user) return false;
+    const store = (typeof Store !== 'undefined' ? Store : window.Store);
+    const snapState = stateOverride || (store && store.state);
+    if (!snapState || snapState._isSeedOnly) return false;
+
+    try {
+      const nowTs = Date.now();
+      const d = new Date(nowTs);
+      const savedAt = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+      const docId = `${this.CLOUD_BACKUP_PREFIX}${nowTs}`;
+      const cleanState = JSON.parse(JSON.stringify(snapState));
+      delete cleanState._isSeedOnly;
+
+      await this.db.collection('users').doc(docId).set({
+        savedAt,
+        reason,
+        createdAt: nowTs,
+        state: cleanState
+      });
+
+      const metaRef = this.db.collection('users').doc(this.CLOUD_BACKUPS_META_ID);
+      const newMetaEntry = {
+        id: docId,
+        savedAt,
+        reason,
+        createdAt: nowTs,
+        tasksCount: Array.isArray(cleanState.tasks) ? cleanState.tasks.length : 0,
+        archiveCount: Array.isArray(cleanState.archive) ? cleanState.archive.length : 0,
+        journalCount: Array.isArray(cleanState.journalEntries) ? cleanState.journalEntries.length : 0,
+        quickNoteLen: String(cleanState.quickNote || '').replace(/<[^>]+>/g, '').trim().length
+      };
+
+      const overflowIds = [];
+      const updatedList = await this.db.runTransaction(async tx => {
+        const metaSnap = await tx.get(metaRef);
+        const curItems = (metaSnap && metaSnap.exists && Array.isArray(metaSnap.data().items)) ? metaSnap.data().items : [];
+        const nextItems = [newMetaEntry, ...curItems.filter(x => x && x.id !== docId)];
+        while (nextItems.length > 20) {
+          const old = nextItems.pop();
+          if (old && old.id) overflowIds.push(old.id);
+        }
+        tx.set(metaRef, { items: nextItems, updatedAt: nowTs });
+        return nextItems;
+      });
+
+      this.cloudBackups = updatedList;
+      this.cloudBackupsError = null;
+      this.renderCloudBackupsInModal();
+
+      // Usuń nadmiarowe najstarsze kopie (>20) w tle
+      overflowIds.forEach(oldId => {
+        try { this.db.collection('users').doc(oldId).delete().catch(() => {}); } catch (e) {}
+      });
+      return true;
+    } catch (err) {
+      console.warn('Błąd zapisu kopii zapasowej w chmurze:', err);
+      this.cloudBackupsError = (err && err.code ? `${err.code}: ` : '') + (err && err.message ? err.message : String(err));
+      this.renderCloudBackupsInModal();
+      return false;
+    }
+  },
+
+  async ensureDailyCloudBackup() {
+    if (!this.db || !this.user || this._checkingDailyCloudBk) return;
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    try {
+      if (localStorage.getItem('kompas_last_cloud_bk_day') === todayKey) return;
+    } catch (e) {}
+    this._checkingDailyCloudBk = true;
+    try {
+      const list = await this.loadCloudBackupsList();
+      const alreadyToday = list.some(x => x && String(x.savedAt || '').startsWith(todayKey));
+      if (!alreadyToday) {
+        const ok = await this.saveCloudBackup(`Automatyczna kopia dzienna (${todayKey})`);
+        if (ok) {
+          try { localStorage.setItem('kompas_last_cloud_bk_day', todayKey); } catch (e) {}
+        }
+      } else {
+        try { localStorage.setItem('kompas_last_cloud_bk_day', todayKey); } catch (e) {}
+      }
+    } finally {
+      this._checkingDailyCloudBk = false;
+    }
+  },
+
+  async createManualCloudBackup() {
+    const ok = await this.saveCloudBackup('Ręczna kopia w chmurze');
+    if (ok && window.App && typeof window.App.showToast === 'function') {
+      window.App.showToast('☁️ Zapisano kopię zapasową w chmurze Firestore!');
+    }
+  },
+
+  async restoreCloudBackup(docId) {
+    if (!this.db || !this.user || !docId) return;
+    if (!confirm('Przywrócić tę kopię zapasową z chmury Firestore? Obecny stan zostanie najpierw zapisany jako osobna kopia bezpieczeństwa.')) return;
+    const store = (typeof Store !== 'undefined' ? Store : window.Store);
+    if (!store) return;
+
+    try {
+      await this.saveCloudBackup('Przed przywróceniem starszej kopii z chmury');
+      const snap = await this.db.collection('users').doc(docId).get();
+      if (!snap || !snap.exists || !snap.data() || !snap.data().state) {
+        alert('Nie znaleziono danych tej kopii w chmurze.');
+        return;
+      }
+      const restored = store.normalizeState(JSON.parse(JSON.stringify(snap.data().state)));
+      delete restored._isSeedOnly;
+      restored.updatedAt = Date.now();
+
+      this.isRemoteChange = true;
+      store.state = restored;
+      store.rebaseline();
+      store.persist(true, false, false);
+      this.isRemoteChange = false;
+
+      // Wyślij przywrócony stan bezpośrednio do głównego dokumentu, aby drugie urządzenie też go pobrało
+      await this.db.collection('users').doc(this.PRIMARY_DOC_ID).set(JSON.parse(JSON.stringify(restored)));
+      this.lastCloudData = JSON.parse(JSON.stringify(restored));
+      store.markUnsynced(false);
+      this.setStatus('synced');
+      if (window.App) {
+        if (typeof window.App.closeModal === 'function') window.App.closeModal();
+        if (typeof window.App.renderAll === 'function') window.App.renderAll();
+        if (typeof window.App.showToast === 'function') window.App.showToast('☁️ Przywrócono kopię zapasową z chmury!');
+      }
+    } catch (err) {
+      alert('Błąd przywracania kopii z chmury: ' + (err && err.message ? err.message : err));
+    }
+  },
+
+  renderCloudBackupsInModal() {
+    const box = document.getElementById('cloudBackupsListContainer');
+    if (!box) return;
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    if (this.cloudBackupsError) {
+      const isPerm = /permission/i.test(this.cloudBackupsError);
+      box.innerHTML = `<div style="font-size:0.74rem; color:var(--crimson);">Nie udało się odczytać kopii w chmurze (${esc(this.cloudBackupsError)}).${isPerm ? ' Upewnij się, że reguła Firestore używa <code>match /users/{docId}</code>.' : ''}</div>`;
+      return;
+    }
+    const list = Array.isArray(this.cloudBackups) ? this.cloudBackups : [];
+    if (!list.length) {
+      box.innerHTML = `<div style="font-size:0.75rem; color:var(--text-muted);">Brak kopii w chmurze — kliknij „+ Zapisz kopię teraz” albo poczekaj na automatyczną kopię dzienną.</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:6px; max-height:190px; overflow-y:auto;">
+        ${list.map(bk => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); font-size:0.75rem;">
+            <div style="min-width:0;">
+              <div style="font-weight:700;">☁️ ${esc(bk.savedAt)}</div>
+              <div style="font-size:0.69rem; color:var(--text-muted);">${esc(bk.reason || 'Kopia w chmurze')} · Zadania: ${bk.tasksCount || 0} · Dziennik: ${bk.journalCount || 0} · Notatnik: ${bk.quickNoteLen || 0} zn.</div>
+            </div>
+            <button type="button" class="btn" style="padding:3px 9px; font-size:0.72rem; flex-shrink:0;" onclick="Sync.restoreCloudBackup('${esc(bk.id)}')">↩️ Przywróć</button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  },
+
   /* ---- Okno Zarządzania Kontem i Synchronizacją ---- */
   openAuthModal() {
     const root = document.getElementById('modalRoot');
@@ -928,6 +1123,14 @@ const Sync = {
               </div>
 
               <div style="padding:14px; background:var(--surface-alt); border-radius:var(--radius-md); border:1px solid var(--border);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div style="font-size:0.82rem; font-weight:800;">☁️ Kopie zapasowe w chmurze Firestore (ostatnie 20):</div>
+                  <button type="button" class="btn btn-primary" style="padding:4px 10px; font-size:0.72rem;" onclick="Sync.createManualCloudBackup()">+ Zapisz kopię teraz</button>
+                </div>
+                <div id="cloudBackupsListContainer" style="font-size:0.75rem; color:var(--text-muted);">Ładowanie listy kopii z Firestore...</div>
+              </div>
+
+              <div style="padding:14px; background:var(--surface-alt); border-radius:var(--radius-md); border:1px solid var(--border);">
                 <div style="font-size:0.82rem; font-weight:800; margin-bottom:6px;">🛡️ Ostatnie kopie zapasowe na tym urządzeniu:</div>
                 ${backups.length ? `
                   <div style="display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto;">
@@ -954,6 +1157,7 @@ const Sync = {
           </div>
         </div>
       `;
+      this.loadCloudBackupsList();
     } else {
       // Widok logowania
       root.innerHTML = `
