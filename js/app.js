@@ -49,9 +49,7 @@ const App = {
     this.renderWelcome();
 
     // Ekran powitalny (Afirmacja + Cytat ze stoperem 30s) wyłącznie raz dziennie — reset każdego dnia o 4:00
-    if (this.shouldShowDailyWelcome()) {
-      this.openWelcome(false);
-    }
+    this.ensureDailyWelcomeVisible();
 
     let authActiveInit = false;
     try { authActiveInit = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
@@ -62,27 +60,32 @@ const App = {
     this._lastKnownToday = this.today();
     this.renderAll();
 
-    // Automatyczne dobudzenie przypomnień z Ostrzenia Piły, Dziennika oraz przejścia doby o 04:00
+    // Automatyczne dobudzenie przypomnień z Ostrzenia Piły, Dziennika, ekranu afirmacji oraz przejścia doby o 04:00
     if (typeof document !== 'undefined' && !this._sawVisibilityBound) {
       this._sawVisibilityBound = true;
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) this.checkTimedSawReminders();
       });
     }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !this._sawFocusBound) {
+      this._sawFocusBound = true;
+      window.addEventListener('focus', () => this.checkTimedSawReminders());
+    }
     if (typeof setInterval === 'function' && !this._sawTimerInterval) {
       this._sawTimerInterval = setInterval(() => this.checkTimedSawReminders(), 30000);
     }
   },
 
-  checkTimedSawReminders() {
+  checkTimedSawReminders(nowDate = new Date()) {
     let authAct = false;
     try { authAct = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
     if (authAct && window.Sync && !window.Sync.initialSyncComplete) return;
-    const curToday = this.today();
+    const curToday = this.today(nowDate);
     const dayChanged = Boolean(this._lastKnownToday && this._lastKnownToday !== curToday);
     this._lastKnownToday = curToday;
-    const spawned = this.processDueReminders();
+    const spawned = this.processDueReminders(nowDate);
     if (spawned || dayChanged) this.renderAll();
+    this.ensureDailyWelcomeVisible(nowDate);
   },
 
   initTheme() {
@@ -146,6 +149,17 @@ const App = {
   shouldShowDailyWelcome(nowDate = new Date()) {
     const dayKey = this.getCompassDayKey(nowDate);
     return !this.isWelcomeAcknowledgedForDay(dayKey);
+  },
+
+  ensureDailyWelcomeVisible(nowDate = new Date()) {
+    const screenApp = document.getElementById('screenApp');
+    if (screenApp && screenApp.style && screenApp.style.display === 'none') return false;
+    const ov = document.getElementById('welcomeOverlay');
+    if (!ov) return false;
+    if (!this.shouldShowDailyWelcome(nowDate)) return false;
+    if (!ov.classList.contains('hidden')) return false;
+    this.openWelcome(false);
+    return true;
   },
 
   getCompassDayNumber(dayKey = this.getCompassDayKey()) {

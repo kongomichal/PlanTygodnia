@@ -1910,7 +1910,8 @@ function createDevice(mockDb) {
     const homeBlock = html.slice(homeStart, homeEnd);
     assert.ok(homeBlock.includes('id="matrixGrid"') && homeBlock.includes('matrix-quads-slot'), '#matrixHomeLayout musi zawierać #matrixGrid z klasą matrix-quads-slot');
     assert.ok(homeBlock.includes('id="quickPadCard"') && homeBlock.includes('quad-notepad'), '#matrixHomeLayout musi zawierać #quickPadCard z klasą quad-notepad');
-    assert.ok(!html.slice(html.indexOf('id="qLegendBar"'), homeStart).includes('q-tag q4'), 'Ściągawka nad Matrycą nie powinna zawierać Q4');
+    assert.ok(!html.includes('id="qLegendBar"'), 'Pasek legendy #qLegendBar powinien zostać całkowicie usunięty z index.html');
+    assert.ok(!html.includes('id="mobileQLegendToggleBtn"'), 'Przycisk mobilny #mobileQLegendToggleBtn powinien zostać całkowicie usunięty z index.html');
 
     assert.ok(/\.matrix-quads-slot\s*\{[^}]*display:\s*contents/s.test(css), 'CSS musi ustawiać display: contents na .matrix-quads-slot');
     const mobileIdx = css.indexOf('@media (max-width: 768px)', css.indexOf('.matrix-quads-slot'));
@@ -1950,6 +1951,55 @@ function createDevice(mockDb) {
     failed++;
     failures.push({ name: layoutName, err });
     console.error(`  ❌ ${layoutName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // Test 37: Automatyczne wybudzanie ekranu afirmacji 30s na komputerze po przejściu doby o 04:00 (v23.2)
+  const wakeWelcomeName = 'Ekran afirmacji 30s budzi się automatycznie na komputerze po 04:00 bez resetowania stopera';
+  try {
+    const ctx = createSandbox();
+    const st = ctx.Store.normalizeState(ctx.Seed.build());
+    delete st._isSeedOnly;
+    st.welcomeAckDay = '2026-12-19';
+    ctx.Store.state = st;
+    ctx.Store.rebaseline();
+
+    // Używamy prawdziwej klasy hidden dla #welcomeOverlay
+    const ov = ctx.document.getElementById('welcomeOverlay');
+    const cls = new Set(['hidden']);
+    ov.classList = {
+      add: (c) => cls.add(c),
+      remove: (c) => cls.delete(c),
+      contains: (c) => cls.has(c),
+      toggle: (c) => (cls.has(c) ? cls.delete(c) : cls.add(c))
+    };
+
+    // 1. Wieczorem 19.12 — już odklikane, więc ekran pozostaje ukryty
+    ctx.App.checkTimedSawReminders(new Date(2026, 11, 19, 21, 0));
+    assert.strictEqual(ov.classList.contains('hidden'), true, 'W tym samym dniu po odklikaniu ekran musi pozostać ukryty');
+
+    // 2. Rano 20.12 o 08:30 (bez przeładowania strony / bez App.init) — ekran wyskakuje sam ze stoperem 30s!
+    ctx.App.checkTimedSawReminders(new Date(2026, 11, 20, 8, 30));
+    assert.strictEqual(ov.classList.contains('hidden'), false, 'Po przejściu doby o 04:00 ekran afirmacji musi wyskoczyć automatycznie');
+    assert.strictEqual(ctx.App._welcomeSecondsLeft, 30, 'Stoper powinien wystartować od 30 sekund');
+
+    // 3. Ponowne wybudzenie w trakcie odliczania NIE resetuje stopera
+    ctx.App._welcomeSecondsLeft = 12;
+    ctx.App.ensureDailyWelcomeVisible(new Date(2026, 11, 20, 8, 31));
+    assert.strictEqual(ctx.App._welcomeSecondsLeft, 12, 'Kolejne sprawdzenie w trakcie odliczania nie może resetować stopera');
+
+    // 4. Jeśli dzień 20.12 został odklikany na telefonie (welcomeAckDay === '2026-12-20'), ekran nie wyskakuje ponownie
+    cls.add('hidden');
+    ctx.Store.state.welcomeAckDay = '2026-12-20';
+    assert.strictEqual(ctx.App.ensureDailyWelcomeVisible(new Date(2026, 11, 20, 9, 0)), false);
+    assert.strictEqual(ov.classList.contains('hidden'), true, 'Po odklikaniu na drugim urządzeniu ekran nie może otworzyć się ponownie');
+
+    passed++;
+    console.log(`  ✅ ${wakeWelcomeName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: wakeWelcomeName, err });
+    console.error(`  ❌ ${wakeWelcomeName}`);
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
