@@ -74,6 +74,22 @@ const App = {
     if (typeof setInterval === 'function' && !this._sawTimerInterval) {
       this._sawTimerInterval = setInterval(() => this.checkTimedSawReminders(), 30000);
     }
+    if (typeof document !== 'undefined' && !this._spotlightHotkeyBound) {
+      this._spotlightHotkeyBound = true;
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'k') {
+          const modalRoot = document.getElementById('modalRoot');
+          if (modalRoot && modalRoot.innerHTML && modalRoot.innerHTML.trim()) return;
+          e.preventDefault();
+          if (this.activeTab !== 'matrix') this.switchTab('matrix');
+          const inp = document.getElementById('spotlightTaskInput');
+          if (inp) {
+            inp.focus();
+            if (typeof inp.select === 'function') inp.select();
+          }
+        }
+      });
+    }
   },
 
   checkTimedSawReminders(nowDate = new Date()) {
@@ -9630,6 +9646,194 @@ const App = {
     `;
   },
 
+  /* ---- PASEK SPOTLIGHT: INTELIGENTNE DODAWANIE ZADAŃ (DZISIAJ / W TYM TYGODNIU / NIEPILNE) ---- */
+  spotlightUrgency: 'today',
+  spotlightQ: 2,
+  spotlightRoleId: '',
+
+  getCalendarDayLoad(dateStr) {
+    // Liczymy wyłącznie aktywne (nieodklikane) przypomnienia wprowadzone do Kalendarza.
+    // Ostrzenie Piły, codzienne posiłki, książka, dziennik i zakupy są świadomie pomijane.
+    return (Store.state.reminders || []).filter(r => r && !r.done && r.date === dateStr).length;
+  },
+
+  pickSmartDate(urgency = 'today', overrideTodayStr = null) {
+    const today = overrideTodayStr || this.today();
+    const mode = (urgency === 'week' || urgency === 'later') ? urgency : 'today';
+
+    if (mode === 'today') {
+      return { date: today, load: this.getCalendarDayLoad(today), urgency: 'today' };
+    }
+
+    if (mode === 'week') {
+      const weekEnd = D.addDays(D.weekStart(today), 6);
+      const candidates = [];
+      let cur = D.addDays(today, 1);
+      while (cur <= weekEnd) {
+        candidates.push(cur);
+        cur = D.addDays(cur, 1);
+      }
+      // Jeśli dziś jest niedziela, planujemy w nadchodzącym tygodniu (pon–nd)
+      if (!candidates.length) {
+        for (let i = 1; i <= 7; i++) candidates.push(D.addDays(today, i));
+      }
+      let bestDate = candidates[0];
+      let bestLoad = this.getCalendarDayLoad(bestDate);
+      for (let i = 1; i < candidates.length; i++) {
+        const dStr = candidates[i];
+        const l = this.getCalendarDayLoad(dStr);
+        if (l < bestLoad) {
+          bestLoad = l;
+          bestDate = dStr;
+        }
+      }
+      return { date: bestDate, load: bestLoad, urgency: 'week' };
+    }
+
+    // Tryb 'later' (Niepilne): przeszukujemy kalendarz do 90 dni naprzód, celując w dni z < 3 zadaniami
+    const MAX_DAYS = 90;
+    const LIGHT_THRESHOLD = 3;
+    let firstLightIdx = -1;
+    let bestAnyDate = D.addDays(today, 1);
+    let bestAnyLoad = this.getCalendarDayLoad(bestAnyDate);
+
+    for (let offset = 1; offset <= MAX_DAYS; offset++) {
+      const dStr = D.addDays(today, offset);
+      const l = this.getCalendarDayLoad(dStr);
+      if (l < bestAnyLoad) {
+        bestAnyLoad = l;
+        bestAnyDate = dStr;
+      }
+      if (l < LIGHT_THRESHOLD) {
+        firstLightIdx = offset;
+        let pickDate = dStr;
+        let pickLoad = l;
+        // Jeśli pierwszy luźny dzień ma 1–2 zadania, sprawdź jeszcze maks. 3 kolejne dni czy jest dzień zupełnie pusty (0)
+        if (l > 0) {
+          for (let look = 1; look <= 3 && (offset + look) <= MAX_DAYS; look++) {
+            const nextStr = D.addDays(today, offset + look);
+            const nextLoad = this.getCalendarDayLoad(nextStr);
+            if (nextLoad < pickLoad) {
+              pickLoad = nextLoad;
+              pickDate = nextStr;
+              if (pickLoad === 0) break;
+            }
+          }
+        }
+        return { date: pickDate, load: pickLoad, urgency: 'later' };
+      }
+    }
+
+    return { date: bestAnyDate, load: bestAnyLoad, urgency: 'later' };
+  },
+
+  setSpotlightUrgency(u) {
+    this.spotlightUrgency = (u === 'week' || u === 'later') ? u : 'today';
+    this.renderSpotlightBar();
+  },
+
+  setSpotlightQ(q) {
+    const n = parseInt(q, 10);
+    this.spotlightQ = (n === 1 || n === 2 || n === 3) ? n : 2;
+    this.renderSpotlightBar();
+  },
+
+  setSpotlightRole(roleId) {
+    if (roleId) this.spotlightRoleId = roleId;
+    this.renderSpotlightBar();
+  },
+
+  renderSpotlightBar(overrideTodayStr = null) {
+    const roles = Store.state.roles || [];
+    if (!this.spotlightRoleId || !roles.some(r => r.id === this.spotlightRoleId)) {
+      this.spotlightRoleId = roles[0]?.id || 'r1';
+    }
+
+    const urgGroup = document.getElementById('spotlightUrgencyGroup');
+    if (urgGroup && typeof urgGroup.querySelectorAll === 'function') {
+      urgGroup.querySelectorAll('[data-urgency]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.urgency === this.spotlightUrgency);
+      });
+    }
+
+    const qGroup = document.getElementById('spotlightQGroup');
+    if (qGroup && typeof qGroup.querySelectorAll === 'function') {
+      qGroup.querySelectorAll('[data-q]').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.q) === this.spotlightQ);
+      });
+    }
+
+    const rolesEl = document.getElementById('spotlightRolesGroup');
+    if (rolesEl) {
+      rolesEl.innerHTML = roles.map(r => `
+        <button type="button" class="spotlight-role-pill ${r.id === this.spotlightRoleId ? 'active' : ''}"
+          onclick="App.setSpotlightRole('${r.id}')" title="Filar: ${this.esc(r.name)}">
+          <span>${r.emoji}</span>
+          <span>${this.esc(r.name.split('&')[0].trim())}</span>
+        </button>
+      `).join('');
+    }
+
+    const previewEl = document.getElementById('spotlightPreviewBadge');
+    if (previewEl) {
+      const today = overrideTodayStr || this.today();
+      const pick = this.pickSmartDate(this.spotlightUrgency, today);
+      const dayNames = ['Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Nd'];
+      const dayLabel = pick.date === today
+        ? 'Dziś'
+        : `${dayNames[D.dow(pick.date)]}, ${D.short(pick.date)}`;
+      previewEl.textContent = `→ ${dayLabel} (${pick.load} zad.)`;
+      previewEl.title = `System umieści zadanie w dniu ${pick.date} (obecnie ${pick.load} przypomnień w kalendarzu).`;
+    }
+  },
+
+  submitSpotlightTask(form, overrideTodayStr = null) {
+    const inp = (form && form.title) ? form.title : document.getElementById('spotlightTaskInput');
+    const title = inp ? String(inp.value || '').trim() : '';
+    if (!title) return null;
+
+    const today = overrideTodayStr || this.today();
+    const pick = this.pickSmartDate(this.spotlightUrgency, today);
+    const roles = Store.state.roles || [];
+    const roleId = (this.spotlightRoleId && roles.some(r => r.id === this.spotlightRoleId))
+      ? this.spotlightRoleId
+      : (roles[0]?.id || 'r1');
+    const q = (this.spotlightQ === 1 || this.spotlightQ === 2 || this.spotlightQ === 3) ? this.spotlightQ : 2;
+    const now = Date.now();
+    const rem = {
+      id: 'c_' + now,
+      date: pick.date,
+      title,
+      note: '',
+      roleId,
+      q,
+      activatedTaskId: null,
+      done: false,
+      createdAt: now
+    };
+    if (!Array.isArray(Store.state.reminders)) Store.state.reminders = [];
+    Store.state.reminders.push(rem);
+
+    if (pick.date <= today) {
+      if (overrideTodayStr) {
+        const pd = D.parse(today);
+        this.processDueReminders(new Date(pd.getFullYear(), pd.getMonth(), pd.getDate(), 12, 0, 0));
+      } else {
+        this.processDueReminders();
+      }
+    }
+    this.save();
+    if (inp) inp.value = '';
+    this.renderAll();
+
+    const dayNames = ['Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Nd'];
+    const where = pick.date === today ? 'Dziś' : `${dayNames[D.dow(pick.date)]}, ${D.short(pick.date)}`;
+    if (typeof this.showToast === 'function') {
+      this.showToast(`✨ Dodano do Q${q} → ${where}`);
+    }
+    return rem;
+  },
+
   renderAll() {
     let authActive = false;
     try { authActive = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
@@ -9656,6 +9860,7 @@ const App = {
     runSafe('yearSelect', () => this.renderYearSelect());
     runSafe('icon', () => this.renderIcon());
     runSafe('welcome', () => this.renderWelcome());
+    runSafe('spotlight', () => this.renderSpotlightBar());
     runSafe('quickPad', () => this.renderQuickPad());
     runSafe('matrix', () => this.renderMatrix());
     runSafe('rollingWeek', () => this.renderRollingWeek());

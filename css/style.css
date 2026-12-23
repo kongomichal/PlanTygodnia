@@ -724,6 +724,140 @@ button { cursor: pointer; }
   color: var(--crimson);
 }
 
+/* ---- PASEK SPOTLIGHT (INTELIGENTNE DODAWANIE ZADAŃ) ---- */
+.spotlight-bar-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.spotlight-bar-card:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-light), var(--shadow-md);
+}
+.spotlight-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+}
+.spotlight-icon {
+  font-size: 1.05rem;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.spotlight-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.98rem;
+  font-weight: 600;
+  outline: none;
+  padding: 2px 0;
+}
+.spotlight-input::placeholder {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+.spotlight-submit-btn {
+  flex-shrink: 0;
+  padding: 6px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+.spotlight-submit-btn:hover {
+  opacity: 0.92;
+}
+.spotlight-submit-btn:active {
+  transform: scale(0.97);
+}
+.spotlight-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  background: var(--surface-alt);
+  border-top: 1px solid var(--border);
+}
+.spotlight-seg {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.spotlight-pill,
+.spotlight-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.spotlight-pill:hover,
+.spotlight-role-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-main);
+}
+.spotlight-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.spotlight-q-pill[data-q="1"].active {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #ffffff;
+}
+.spotlight-q-pill[data-q="2"].active {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #ffffff;
+}
+.spotlight-q-pill[data-q="3"].active {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #ffffff;
+}
+.spotlight-role-pill.active {
+  background: var(--accent-light);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.spotlight-preview-badge {
+  margin-left: auto;
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-light);
+  border: 1px solid rgba(79, 70, 229, 0.22);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
 /* ---- SZYBKI NOTATNIK (BRUDNOPIS W WIDOKU GŁÓWNYM) ---- */
 .quick-notepad-card {
   background: var(--surface);
@@ -1634,6 +1768,22 @@ button { cursor: pointer; }
     flex: 0 0 auto;
     min-height: 84px;
     max-height: 220px;
+  }
+  .spotlight-input-row {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .spotlight-input {
+    font-size: 16px;
+  }
+  .spotlight-controls-row {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .spotlight-preview-badge {
+    margin-left: 0;
+    width: 100%;
+    text-align: center;
   }
   .quick-add-row .btn-primary {
     padding: 10px 16px;

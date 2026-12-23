@@ -1682,9 +1682,10 @@ function createDevice(mockDb) {
       'Edycja Szybkiego Notatnika MUSI zapisać wyłącznie users/plan_v2/meta/quickNote'
     );
 
-    // Urządzenie C: dodaje przypomnienie Q1 + wpis Dziennika
+    // Urządzenie C: dodaje przypomnienie Q1 (przyszła data, żeby nie uruchomiło się od razu w tasks) + wpis Dziennika
     mock.clearLog();
-    devC.Store.state.reminders.push({ id: 'c_drop_1', date: '2026-12-23', title: 'Weryfikacja kropli', note: 'Sprawdzić daty otwarcia', roleId: 'r1', q: 1, done: false, createdAt: Date.now() });
+    const futureRemDate = devC.D.addDays(devC.App.today(), 10);
+    devC.Store.state.reminders.push({ id: 'c_drop_1', date: futureRemDate, title: 'Weryfikacja kropli', note: 'Sprawdzić daty otwarcia', roleId: 'r1', q: 1, done: false, createdAt: Date.now() });
     devC.Store.state.journalEntries.push({ id: 'j_2026-12-19', date: '2026-12-19', awesome: 'Wszystko zsynchronizowane', improve: 'Brak', summary: 'Spokój', createdAt: Date.now(), updatedAt: Date.now() });
     await devC.Sync.pushToCloud();
     assert.deepStrictEqual(
@@ -2000,6 +2001,95 @@ function createDevice(mockDb) {
     failed++;
     failures.push({ name: wakeWelcomeName, err });
     console.error(`  ❌ ${wakeWelcomeName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // Test 38: Pasek Spotlight i inteligentny wybór najluźniejszego dnia (Dzisiaj / W tym tygodniu / Niepilne) (v23.3)
+  const spotlightName = 'Pasek Spotlight: liczy tylko przypomnienia z Kalendarza, wybiera luźny dzień i dodaje do Q1–Q3';
+  try {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    assert.ok(html.includes('id="spotlightAddCard"'), 'Brak #spotlightAddCard w index.html');
+    assert.ok(html.includes('id="spotlightTaskInput"'), 'Brak #spotlightTaskInput w index.html');
+    assert.ok(html.includes('id="spotlightPreviewBadge"'), 'Brak #spotlightPreviewBadge w index.html');
+
+    const ctx = createSandbox();
+    const st = ctx.Store.normalizeState(ctx.Seed.build());
+    delete st._isSeedOnly;
+    st.tasks = [];
+    st.reminders = [];
+    st.saw = [
+      { id: 'saw_daily', title: 'Spacer codzienny', roleId: 'r1', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], startDate: '2026-12-20', doneDays: [], spawnedDates: [], dismissedDays: [] }
+    ];
+    st.mealsConfig.enabled = false;
+    st.booksConfig.enabled = false;
+    st.peopleConfig.enabled = false;
+    st.journalConfig.enabled = false;
+
+    const addRems = (dateStr, count, done = false) => {
+      for (let i = 0; i < count; i++) {
+        st.reminders.push({
+          id: `c_${dateStr}_${i}_${done ? 'd' : 'a'}`,
+          date: dateStr,
+          title: `Zadanie ${i}`,
+          roleId: 'r1',
+          q: 2,
+          done,
+          createdAt: 100 + i
+        });
+      }
+    };
+
+    // Środa 2026-12-23 -> koniec tygodnia to Niedziela 2026-12-27
+    addRems('2026-12-24', 3);
+    addRems('2026-12-25', 1);
+    addRems('2026-12-25', 2, true); // odklikane — nie mogą zwiększać obciążenia!
+    addRems('2026-12-26', 4);
+    addRems('2026-12-27', 3);
+    addRems('2026-12-28', 1); // poniedziałek kolejnego tygodnia: < 3 zad.
+    addRems('2026-12-29', 0); // wtorek kolejnego tygodnia: pusty (0 zad.)
+
+    ctx.Store.state = st;
+    ctx.Store.rebaseline();
+
+    // 1. getCalendarDayLoad ignoruje Ostrzenie Piły i odklikane przypomnienia
+    assert.strictEqual(ctx.App.getCalendarDayLoad('2026-12-25'), 1, 'Load musi liczyć tylko aktywne przypomnienia z Kalendarza');
+
+    // 2. Dzisiaj -> 2026-12-23
+    assert.strictEqual(ctx.App.pickSmartDate('today', '2026-12-23').date, '2026-12-23');
+
+    // 3. W tym tygodniu -> wybiera 2026-12-25 (najluźniejszy dzień do niedzieli: 1 zad.)
+    assert.strictEqual(ctx.App.pickSmartDate('week', '2026-12-23').date, '2026-12-25');
+
+    // 4. Niepilne -> najpierw omija 24.12 (3), a 25.12 (1) ma mniej niż 3 i w oknie +3 dni (26:4, 27:3, 28:1) nie ma 0 -> 2026-12-25
+    assert.strictEqual(ctx.App.pickSmartDate('later', '2026-12-23').date, '2026-12-25');
+    // Gdy dociążymy też 25.12 do 3 zadań, tryb 'later' przeskakuje do 2026-12-28 (1) i w oknie +3 dni widzi pusty 2026-12-29 (0)!
+    addRems('2026-12-25', 2);
+    assert.strictEqual(ctx.App.pickSmartDate('later', '2026-12-23').date, '2026-12-29');
+
+    // 5. submitSpotlightTask w trybie 'today' od razu materializuje zadanie na Matrycy w wybranym Q i filarze
+    ctx.App.setSpotlightUrgency('today');
+    ctx.App.setSpotlightQ(1);
+    ctx.App.setSpotlightRole('r4');
+    const createdToday = ctx.App.submitSpotlightTask({ title: { value: 'Pilna faktura' } }, '2026-12-23');
+    assert.strictEqual(createdToday.date, '2026-12-23');
+    assert.strictEqual(createdToday.q, 1);
+    assert.strictEqual(createdToday.roleId, 'r4');
+    assert.ok(ctx.Store.state.tasks.some(t => t.remId === createdToday.id && t.q === 1 && t.roleId === 'r4'), 'Zadanie na dziś powinno od razu pojawić się na Matrycy');
+
+    // 6. submitSpotlightTask w trybie 'later' trafia tylko do Kalendarza na 2026-12-29
+    const tasksCountBefore = ctx.Store.state.tasks.length;
+    ctx.App.setSpotlightUrgency('later');
+    ctx.App.setSpotlightQ(2);
+    const createdLater = ctx.App.submitSpotlightTask({ title: { value: 'Przegląd archiwum' } }, '2026-12-23');
+    assert.strictEqual(createdLater.date, '2026-12-29');
+    assert.strictEqual(ctx.Store.state.tasks.length, tasksCountBefore, 'Przyszłe zadanie nie powinno wskakiwać na dzisiejszą Matrycę');
+
+    passed++;
+    console.log(`  ✅ ${spotlightName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: spotlightName, err });
+    console.error(`  ❌ ${spotlightName}`);
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 

@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=23.2">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=23.2">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=23.2">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=23.2">
-  <link rel="manifest" href="manifest.webmanifest?v=23.2">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=23.3">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=23.3">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=23.3">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=23.3">
+  <link rel="manifest" href="manifest.webmanifest?v=23.3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=23.2">
+  <link rel="stylesheet" href="css/style.css?v=23.3">
 
   <script>
     (function () {
-      const APP_VERSION = '23.2';
+      const APP_VERSION = '23.3';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=23.2" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=23.3" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -387,6 +387,32 @@
 
       <!-- ==================== WIDOK GŁÓWNY: NOTATNIK + MATRYCA EISENHOWERA + PRZESUWANY WIDOK TYGODNIOWY ==================== -->
       <section id="view_matrix" class="tab-section">
+
+        <!-- Pasek Spotlight: szybkie dodawanie z inteligentnym doborem najluźniejszego dnia -->
+        <div class="spotlight-bar-card" id="spotlightAddCard">
+          <form onsubmit="event.preventDefault(); App.submitSpotlightTask(this);">
+            <div class="spotlight-input-row">
+              <span class="spotlight-icon" aria-hidden="true">✨</span>
+              <input type="text" id="spotlightTaskInput" name="title" class="spotlight-input" autocomplete="off"
+                placeholder="Wpisz zadanie i naciśnij Enter... (⌘K)">
+              <button type="submit" class="spotlight-submit-btn" title="Zaplanuj zadanie">Dodaj ↵</button>
+            </div>
+            <div class="spotlight-controls-row">
+              <div class="spotlight-seg" id="spotlightUrgencyGroup" role="group" aria-label="Pilność">
+                <button type="button" class="spotlight-pill active" data-urgency="today" onclick="App.setSpotlightUrgency('today')">🔥 Dzisiaj</button>
+                <button type="button" class="spotlight-pill" data-urgency="week" onclick="App.setSpotlightUrgency('week')">📅 W tym tygodniu</button>
+                <button type="button" class="spotlight-pill" data-urgency="later" onclick="App.setSpotlightUrgency('later')">🌿 Niepilne</button>
+              </div>
+              <div class="spotlight-seg" id="spotlightQGroup" role="group" aria-label="Ćwiartka">
+                <button type="button" class="spotlight-pill spotlight-q-pill" data-q="1" onclick="App.setSpotlightQ(1)">Q1</button>
+                <button type="button" class="spotlight-pill spotlight-q-pill active" data-q="2" onclick="App.setSpotlightQ(2)">Q2</button>
+                <button type="button" class="spotlight-pill spotlight-q-pill" data-q="3" onclick="App.setSpotlightQ(3)">Q3</button>
+              </div>
+              <div class="spotlight-seg spotlight-roles-seg" id="spotlightRolesGroup" role="group" aria-label="Filar"></div>
+              <div class="spotlight-preview-badge" id="spotlightPreviewBadge">→ Dziś</div>
+            </div>
+          </form>
+        </div>
 
         <!-- Główna Matryca 2×2: Q1, Q2, Q3 + Szybki Notatnik w miejscu Q4 (na telefonie Notatnik na samej górze dzięki CSS order: -1) -->
         <div class="matrix-2x2 matrix-home-layout" id="matrixHomeLayout" style="margin-bottom:24px;">
@@ -782,14 +808,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=23.2"></script>
+  <script src="js/firebase-config.js?v=23.3"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=23.2"></script>
-  <script src="js/seed.js?v=23.2"></script>
-  <script src="js/sync.js?v=23.2"></script>
-  <script src="js/store.js?v=23.2"></script>
-  <script src="js/app.js?v=23.2"></script>
+  <script src="js/utils.js?v=23.3"></script>
+  <script src="js/seed.js?v=23.3"></script>
+  <script src="js/sync.js?v=23.3"></script>
+  <script src="js/store.js?v=23.3"></script>
+  <script src="js/app.js?v=23.3"></script>
 
   <script>
     window.handleAuthAction = async function (type) {
