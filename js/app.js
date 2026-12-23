@@ -9650,6 +9650,7 @@ const App = {
   spotlightUrgency: 'today',
   spotlightQ: 2,
   spotlightRoleId: '',
+  spotlightCustomDate: '',
 
   getCalendarDayLoad(dateStr) {
     // Liczymy wyłącznie aktywne (nieodklikane) przypomnienia wprowadzone do Kalendarza.
@@ -9659,7 +9660,14 @@ const App = {
 
   pickSmartDate(urgency = 'today', overrideTodayStr = null) {
     const today = overrideTodayStr || this.today();
-    const mode = (urgency === 'week' || urgency === 'later') ? urgency : 'today';
+    const mode = (urgency === 'week' || urgency === 'later' || urgency === 'custom') ? urgency : 'today';
+
+    if (mode === 'custom') {
+      const custom = /^\d{4}-\d{2}-\d{2}$/.test(String(this.spotlightCustomDate || ''))
+        ? String(this.spotlightCustomDate)
+        : today;
+      return { date: custom, load: this.getCalendarDayLoad(custom), urgency: 'custom' };
+    }
 
     if (mode === 'today') {
       return { date: today, load: this.getCalendarDayLoad(today), urgency: 'today' };
@@ -9728,7 +9736,25 @@ const App = {
   },
 
   setSpotlightUrgency(u) {
-    this.spotlightUrgency = (u === 'week' || u === 'later') ? u : 'today';
+    this.spotlightUrgency = (u === 'week' || u === 'later' || u === 'custom') ? u : 'today';
+    if (this.spotlightUrgency === 'custom' && !/^\d{4}-\d{2}-\d{2}$/.test(String(this.spotlightCustomDate || ''))) {
+      this.spotlightCustomDate = this.today();
+    }
+    this.renderSpotlightBar();
+    if (this.spotlightUrgency === 'custom') {
+      const dateInp = document.getElementById('spotlightCustomDateInput');
+      if (dateInp) {
+        if (typeof dateInp.focus === 'function') dateInp.focus();
+        try { if (typeof dateInp.showPicker === 'function') dateInp.showPicker(); } catch (e) {}
+      }
+    }
+  },
+
+  setSpotlightCustomDate(val) {
+    const clean = String(val || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return;
+    this.spotlightCustomDate = clean;
+    this.spotlightUrgency = 'custom';
     this.renderSpotlightBar();
   },
 
@@ -9754,6 +9780,17 @@ const App = {
       urgGroup.querySelectorAll('[data-urgency]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.urgency === this.spotlightUrgency);
       });
+    }
+
+    const customDateInp = document.getElementById('spotlightCustomDateInput');
+    if (customDateInp) {
+      const showCustom = this.spotlightUrgency === 'custom';
+      if (customDateInp.style) customDateInp.style.display = showCustom ? '' : 'none';
+      if (showCustom) {
+        customDateInp.value = /^\d{4}-\d{2}-\d{2}$/.test(String(this.spotlightCustomDate || ''))
+          ? this.spotlightCustomDate
+          : (overrideTodayStr || this.today());
+      }
     }
 
     const qGroup = document.getElementById('spotlightQGroup');

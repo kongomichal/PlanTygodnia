@@ -2010,6 +2010,7 @@ function createDevice(mockDb) {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     assert.ok(html.includes('id="spotlightAddCard"'), 'Brak #spotlightAddCard w index.html');
     assert.ok(html.includes('id="spotlightTaskInput"'), 'Brak #spotlightTaskInput w index.html');
+    assert.ok(html.includes('id="spotlightCustomDateInput"'), 'Brak #spotlightCustomDateInput w index.html');
     assert.ok(html.includes('id="spotlightPreviewBadge"'), 'Brak #spotlightPreviewBadge w index.html');
 
     const ctx = createSandbox();
@@ -2083,6 +2084,14 @@ function createDevice(mockDb) {
     const createdLater = ctx.App.submitSpotlightTask({ title: { value: 'Przegląd archiwum' } }, '2026-12-23');
     assert.strictEqual(createdLater.date, '2026-12-29');
     assert.strictEqual(ctx.Store.state.tasks.length, tasksCountBefore, 'Przyszłe zadanie nie powinno wskakiwać na dzisiejszą Matrycę');
+
+    // 7. Ręczny wybór daty ('custom') zapisuje zadanie dokładnie na wskazaną datę
+    ctx.App.setSpotlightCustomDate('2027-01-10');
+    assert.strictEqual(ctx.App.spotlightUrgency, 'custom');
+    assert.strictEqual(ctx.App.pickSmartDate('custom', '2026-12-23').date, '2027-01-10');
+    const createdCustom = ctx.App.submitSpotlightTask({ title: { value: 'Zjazd uczelnia' } }, '2026-12-23');
+    assert.strictEqual(createdCustom.date, '2027-01-10');
+    assert.strictEqual(ctx.Store.state.tasks.length, tasksCountBefore, 'Zadanie na ręczną przyszłą datę nie powinno wskakiwać na dzisiejszą Matrycę');
 
     passed++;
     console.log(`  ✅ ${spotlightName}`);
