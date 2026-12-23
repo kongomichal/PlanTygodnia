@@ -2102,6 +2102,59 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
+  // Test 39: Harmonogram prac firmowych 1:1 z Panelu Muraven (bez godzin/RBH i bez suwaka) (v23.5)
+  const workSchedName = 'Harmonogram prac firmowych 1:1: tygodnie I-VI, 3 sloty textarea, kolory projektów, bez RBH i suwaka';
+  try {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+    assert.ok(html.includes('class="work-schedule-wrap" id="workCalGrid"'), 'Brak kontenera .work-schedule-wrap#workCalGrid');
+    assert.ok(/\.work-sched-table\s*\{[^}]*table-layout:\s*fixed/s.test(css), 'Tabela powinna mieć table-layout: fixed, aby mieścić się bez suwaka');
+    assert.ok(!/\.work-sched-table\s*\{[^}]*min-width:\s*1400px/s.test(css), 'Tabela nie może mieć min-width: 1400px');
+
+    const ctx = createSandbox();
+    const st = ctx.Store.normalizeState(ctx.Seed.build());
+    delete st._isSeedOnly;
+    st.workEvents = [];
+    ctx.Store.state = st;
+    ctx.Store.rebaseline();
+
+    // 1. Kolory projektów (deterministyczne, pusta komórka = #e2e8f0)
+    assert.strictEqual(ctx.App.getWorkProjectColor(''), '#e2e8f0');
+    const c1 = ctx.App.getWorkProjectColor('Grobla - etap 1');
+    const c2 = ctx.App.getWorkProjectColor('Grobla - etap 2');
+    assert.strictEqual(c1, c2, 'Projekty z tym samym prefiksem muszą mieć ten sam kolor');
+    assert.ok(ctx.App.WORK_SCHEDULE_PALETTE.includes(c1), 'Kolor musi pochodzić z palety 1:1');
+
+    // 2. Renderowanie tabeli Harmonogramu
+    ctx.App.workCalYear = 2026;
+    ctx.App.workCalMonth = 11; // grudzień 2026
+    ctx.App.updateWorkScheduleCell('2026-12-23', 0, 'Smyk - montaż');
+    assert.strictEqual(ctx.Store.state.workEvents.length, 1);
+    assert.strictEqual(ctx.Store.state.workEvents[0].title, 'Smyk - montaż');
+
+    const tableHtml = ctx._elements.get('workCalGrid').innerHTML;
+    assert.ok(tableHtml.includes('work-sched-table') && tableHtml.includes('I TYDZIEŃ') && tableHtml.includes('II TYDZIEŃ'));
+    assert.ok(tableHtml.includes('work-sched-input') && tableHtml.includes('Smyk - montaż'));
+    assert.ok(!tableHtml.includes('RBH'), 'Harmonogram w Planie Tygodnia nie może zawierać kolumn/odznak RBH');
+    assert.ok(!tableHtml.includes('min-width: 1400px'));
+
+    // 3. Edycja i usuwanie (wyczyszczenie komórki usuwa wpis i zapisuje ślad w deleted)
+    const createdId = ctx.Store.state.workEvents[0].id;
+    ctx.App.updateWorkScheduleCell('2026-12-23', 0, 'Smyk - wykończenie');
+    assert.strictEqual(ctx.Store.state.workEvents[0].title, 'Smyk - wykończenie');
+    ctx.App.updateWorkScheduleCell('2026-12-23', 0, '');
+    assert.strictEqual(ctx.Store.state.workEvents.length, 0);
+    assert.ok(ctx.Store.state.deleted['workEvents:' + createdId] > 0, 'Wyczyszczony slot musi zapisać ślad w deleted');
+
+    passed++;
+    console.log(`  ✅ ${workSchedName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: workSchedName, err });
+    console.error(`  ❌ ${workSchedName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
   console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
   if (failed > 0) {
     process.exit(1);

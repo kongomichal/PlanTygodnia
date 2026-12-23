@@ -9485,7 +9485,7 @@ const App = {
       colsSummary.push({ date: dStr, dayName, itemCount: dayWorkEvents.length });
 
       let itemsHtml = dayWorkEvents.map(w => `
-        <div class="rolling-item" style="cursor:pointer; border-left:3px solid #2563eb; ${w.done ? 'opacity:0.58; text-decoration:line-through;' : ''}" onclick="App.openWorkCalendarModal('${dStr}')" title="Kliknij, aby edytować w Kalendarzu firmowym">
+        <div class="rolling-item" style="cursor:pointer; border-left:4px solid ${this.getWorkProjectColor(w.title)}; ${w.done ? 'opacity:0.58; text-decoration:line-through;' : ''}" onclick="App.openWorkCalendarModal('${dStr}')" title="Kliknij, aby edytować w Kalendarzu firmowym">
           <div style="display:flex; align-items:flex-start; gap:6px; min-width:0; flex:1;">
             <button type="button" class="check-circle" style="width:18px; height:18px; font-size:0.65rem; margin-top:1px; flex-shrink:0; ${w.done ? 'background:var(--emerald); border-color:var(--emerald); color:#fff;' : ''}" onclick="event.stopPropagation(); App.toggleWorkEventDone('${w.id}')" title="${w.done ? 'Cofnij odhaczenie' : 'Odhacz jako zrealizowane'}">✓</button>
             <div style="min-width:0; flex:1;">
@@ -9523,47 +9523,122 @@ const App = {
     return colsSummary;
   },
 
+  WORK_SCHEDULE_PALETTE: ['#ffc000', '#92d050', '#00b0f0', '#ff0000', '#ed7d31', '#0070c0', '#00b050', '#7030a0', '#ff33cc', '#f4b084', '#9bc2e6', '#c6e0b4'],
+
+  getWorkProjectColor(name) {
+    const clean = String(name || '').trim().toLowerCase();
+    if (!clean) return '#e2e8f0';
+    let keyword = clean;
+    if (clean.includes('-')) keyword = clean.split('-')[0].trim();
+    else if (clean.includes(':')) keyword = clean.split(':')[0].trim();
+    else keyword = clean.split(' ')[0].trim();
+    let hash = 0;
+    for (let i = 0; i < keyword.length; i++) {
+      hash = ((hash * 31) + keyword.charCodeAt(i)) >>> 0;
+    }
+    return this.WORK_SCHEDULE_PALETTE[hash % this.WORK_SCHEDULE_PALETTE.length];
+  },
+
+  getWorkWeeksForMonth(year, month) {
+    const weeks = [];
+    const firstDay = new Date(year, month, 1);
+    const dayOfWeek = firstDay.getDay();
+    const offset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    const currentMon = new Date(year, month, 1 - offset);
+    for (let i = 0; i < 6; i++) {
+      const thursday = new Date(currentMon);
+      thursday.setDate(thursday.getDate() + 3);
+      if (thursday.getMonth() === month && thursday.getFullYear() === year) {
+        const week = [];
+        const tempDay = new Date(currentMon);
+        for (let d = 0; d < 7; d++) {
+          week.push(new Date(tempDay));
+          tempDay.setDate(tempDay.getDate() + 1);
+        }
+        weeks.push(week);
+      }
+      currentMon.setDate(currentMon.getDate() + 7);
+    }
+    return weeks;
+  },
+
+  formatWorkScheduleDate(date) {
+    const days = ['nd.', 'pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.'];
+    const months = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+    return `${days[date.getDay()]}, ${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
+  },
+
+  updateWorkScheduleCell(dateStr, slot, value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) return;
+    if (!Array.isArray(Store.state.workEvents)) Store.state.workEvents = [];
+    const cleanVal = String(value || '').trim();
+    const dayItems = Store.state.workEvents
+      .filter(w => w && w.date === dateStr)
+      .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0) || String(a.id).localeCompare(String(b.id)));
+    const existing = dayItems[slot] || null;
+    const oldVal = existing ? String(existing.title || '').trim() : '';
+
+    if (oldVal === cleanVal) return;
+
+    if (cleanVal && existing) {
+      existing.title = cleanVal;
+      existing.updatedAt = Math.max(Date.now(), (Number(existing.updatedAt) || Number(existing.createdAt) || 0) + 1);
+    } else if (cleanVal && !existing) {
+      this.addWorkEvent(dateStr, cleanVal, '');
+    } else if (!cleanVal && existing) {
+      if (!Store.state.deleted) Store.state.deleted = {};
+      Store.state.deleted['workEvents:' + existing.id] = Math.max(Date.now(), (Number(existing.updatedAt) || Number(existing.createdAt) || 0) + 1);
+      Store.state.workEvents = Store.state.workEvents.filter(w => w && w.id !== existing.id);
+    }
+
+    this.save();
+    this.renderWorkCalendar();
+    this.renderRollingWorkWeek();
+  },
+
   renderWorkCalendar() {
     const mNames = ['Styczeń','Luty','Marzec','Kwiecień','Maj','Czerwiec','Lipiec','Sierpień','Wrzesień','Październik','Listopad','Grudzień'];
     const titleEl = document.getElementById('workCalMonthTitle');
     if (titleEl) titleEl.textContent = `${mNames[this.workCalMonth]} ${this.workCalYear}`;
 
-    const first = new Date(this.workCalYear, this.workCalMonth, 1);
-    const startOffset = (first.getDay() + 6) % 7;
-    const daysInMonth = new Date(this.workCalYear, this.workCalMonth + 1, 0).getDate();
-    const total = Math.ceil((startOffset + daysInMonth) / 7) * 7;
     const today = this.today();
     const allWork = Store.state.workEvents || [];
+    const weeks = this.getWorkWeeksForMonth(this.workCalYear, this.workCalMonth);
+    const weekLabels = ['I TYDZIEŃ', 'II TYDZIEŃ', 'III TYDZIEŃ', 'IV TYDZIEŃ', 'V TYDZIEŃ', 'VI TYDZIEŃ'];
 
-    let html = '';
-    for (let i = 0; i < total; i++) {
-      const d = new Date(this.workCalYear, this.workCalMonth, 1 - startOffset + i);
-      const dStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const isCur = d.getMonth() === this.workCalMonth;
-      const items = allWork.filter(w => w && w.date === dStr);
+    let html = '<table class="work-sched-table">';
+    weeks.forEach((week, wIdx) => {
+      html += '<tr>';
+      html += `<td rowspan="4" class="work-sched-week-col">${weekLabels[wIdx] || ''}</td>`;
+      week.forEach(day => {
+        const dStr = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+        html += `<td class="work-sched-day-head ${dStr === today ? 'is-today' : ''}">${this.formatWorkScheduleDate(day)}</td>`;
+      });
+      html += '</tr>';
 
-      html += `
-        <div class="cal-cell ${isCur ? '' : 'other'} ${dStr === today ? 'today' : ''} ${items.length ? 'has-rems' : ''}" onclick="App.openWorkCalendarModal('${dStr}')">
-          <div class="cal-num-row">
-            <span class="cal-num">${d.getDate()}</span>
-            ${items.length ? `<span class="cal-mobile-badge" style="background:#2563eb;">${items.length}</span>` : ''}
-          </div>
-          ${items.slice(0, 3).map(w => `
-            <div class="cal-chip-wrap">
-              <div class="cal-chip" style="border-left-color:#2563eb; ${w.done ? 'text-decoration:line-through; opacity:0.6;' : ''}">
-                💼 ${this.esc(w.title)}
-              </div>
-              <div class="cal-tooltip">
-                <div style="font-size:0.68rem; color:#93c5fd; font-weight:700; margin-bottom:2px;">💼 Plan pracy firmowy · ${this.esc(dStr)}</div>
-                <div style="font-weight:600; color:#ffffff;">${this.esc(w.title)}</div>
-                ${w.note ? `<div style="font-size:0.71rem; color:#cbd5e1; margin-top:3px; white-space:pre-wrap;">${this.esc(w.note)}</div>` : ''}
-              </div>
-            </div>
-          `).join('')}
-          ${items.length > 3 ? `<div class="cal-more-label" style="font-size:0.66rem; color:#2563eb; font-weight:700; padding-left:2px;">+${items.length - 3} więcej...</div>` : ''}
-        </div>
-      `;
-    }
+      for (let slot = 0; slot < 3; slot++) {
+        html += '<tr>';
+        week.forEach(day => {
+          const dStr = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+          const dayItems = allWork
+            .filter(w => w && w.date === dStr)
+            .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0) || String(a.id).localeCompare(String(b.id)));
+          const item = dayItems[slot] || null;
+          const cellVal = item ? String(item.title || '') : '';
+          const bgColor = this.getWorkProjectColor(cellVal);
+          const doneStyle = (item && item.done) ? 'text-decoration:line-through; opacity:0.65;' : '';
+          html += `<td class="work-sched-cell" style="background:${bgColor};">
+            <textarea class="work-sched-input" style="${doneStyle}"
+              onblur="App.updateWorkScheduleCell('${dStr}', ${slot}, this.value)"
+              onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault(); this.blur();}"
+              title="Wpisz projekt (wyczyść, aby usunąć)">${this.esc(cellVal)}</textarea>
+          </td>`;
+        });
+        html += '</tr>';
+      }
+    });
+    html += '</table>';
+
     const gridEl = document.getElementById('workCalGrid');
     if (gridEl) gridEl.innerHTML = html;
 
@@ -9580,7 +9655,7 @@ const App = {
           </div>
           <div style="display:flex; flex-direction:column; gap:6px;">
             ${monthItems.map(w => `
-              <div class="task-row" style="border-left:3px solid #2563eb; ${w.done ? 'opacity:0.6; text-decoration:line-through;' : ''}" onclick="App.openWorkCalendarModal('${w.date}')">
+              <div class="task-row" style="border-left:4px solid ${this.getWorkProjectColor(w.title)}; ${w.done ? 'opacity:0.6; text-decoration:line-through;' : ''}" onclick="App.openWorkCalendarModal('${w.date}')">
                 <div class="task-row-left" style="flex-wrap:wrap;">
                   <span style="font-size:0.74rem; font-weight:800; color:#2563eb; background:rgba(37,99,235,0.12); padding:2px 7px; border-radius:999px;">💼 ${this.esc(w.date)}</span>
                   <span style="font-weight:700;">${this.esc(w.title)}</span>
