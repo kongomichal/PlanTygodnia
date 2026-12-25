@@ -172,15 +172,11 @@ const Store = {
       }));
     if (!Array.isArray(s.saw)) s.saw = def.saw;
     s.saw = s.saw.filter(x => x && typeof x === 'object');
-    // Jeśli przed wprowadzeniem potwierdzenia usunięto domyślny Spacer lub Dziennik — przywróć je z niskim znacznikiem czasu (1), aby nie nadpisywały chmury
+    // Jeśli przed wprowadzeniem potwierdzenia usunięto domyślny Spacer — przywróć go z niskim znacznikiem czasu (1), aby nie nadpisywał chmury
     if (!s.restoredDefaultSawV135) {
       if (!s.saw.some(x => x && /spacer/i.test(x.title || ''))) {
         delete s.deleted['saw:s1'];
         s.saw.unshift({ id: 's1', title: '🚶‍♂️ Wyjście na spacer', roleId: 'r1', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], doneDays: [], dismissedDays: [], startDate: todayStr, spawnedDates: [], createdAt: 1, updatedAt: 1 });
-      }
-      if (!s.saw.some(x => x && /dziennik/i.test(x.title || ''))) {
-        delete s.deleted['saw:s2'];
-        s.saw.splice(1, 0, { id: 's2', title: '📓 Pisanie dziennika', roleId: 'r2', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], doneDays: [], dismissedDays: [], startDate: todayStr, spawnedDates: [], createdAt: 1, updatedAt: 1 });
       }
       s.restoredDefaultSawV135 = true;
     }

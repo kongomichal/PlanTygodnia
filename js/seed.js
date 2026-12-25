@@ -106,7 +106,6 @@ const Seed = {
       workEvents: [],
       saw: [
         { id: 's1', title: '🚶‍♂️ Wyjście na spacer', roleId: 'r1', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], doneDays: [], spawnedDates: [], dismissedDays: [], createdAt: 1, updatedAt: 1 },
-        { id: 's2', title: '📓 Pisanie dziennika', roleId: 'r2', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], doneDays: [], spawnedDates: [], dismissedDays: [], createdAt: 1, updatedAt: 1 },
         { id: 's3', title: '🧭 Planowanie tygodnia i przegląd celów', roleId: 'r2', q: 2, activeDays: [0], doneDays: [], spawnedDates: [], dismissedDays: [], checklist: [
           { id: 'wp_notepad', text: 'Zaplanować zadania z szybkiego notatnika', icon: '📝', targetTab: 'quickpad' },
           { id: 'wp_later', text: 'Zaplanować zadania z segregatora', icon: '📁', targetTab: 'later' },

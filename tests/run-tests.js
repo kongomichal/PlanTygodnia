@@ -1174,87 +1174,41 @@ test('Ostrzenie Piły: opcjonalny timer godziny (np. 20:00), edycja w locie i St
   assert.strictEqual(ctx.Store.sig(ctx.Store.state), ctx.Store.sig(mergedSelf));
 });
 
-// 27. Moduł Dziennik (📓): przypomnienie o 20:00, 3 pytania, archiwum wpisów i Store.merge (v21.5)
-test('Moduł Dziennik: zadanie o 20:00, zapis 3 pytań, piękne archiwum i Store.merge', () => {
+// 27. Usunięcie zakładki Dziennik (v23.6): brak widoku/menu, brak przypomnienia o 20:00 i czyszczenie starych isJournalTask
+test('Usunięcie zakładki Dziennik: brak widoku/menu, brak zadania o 20:00 i czyszczenie starych isJournalTask', () => {
   const ctx = createSandbox();
   const today = ctx.App.today();
 
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.strictEqual(html.includes('view_journal'), false, 'index.html nie powinien zawierać sekcji view_journal');
+  assert.strictEqual(html.includes('data-tab="journal"'), false, 'index.html nie powinien zawierać przycisku data-tab="journal"');
+  assert.strictEqual(ctx.App.MORE_TOOLS_TABS.includes('journal'), false, 'MORE_TOOLS_TABS nie powinno zawierać journal');
+  assert.strictEqual(ctx.App.renderJournal, undefined, 'App.renderJournal powinno być usunięte');
+
   const raw = ctx.Seed.build();
   delete raw._isSeedOnly;
-  raw.tasks = [];
+  raw.tasks = [{
+    id: 't_journal_old',
+    title: '📓 Dziennik dnia — 3 pytania',
+    isJournalTask: true,
+    journalDate: today,
+    scheduledDate: today,
+    roleId: 'r2',
+    q: 2,
+    createdAt: Date.now()
+  }];
   raw.reminders = [];
   raw.saw = [];
   raw.mealsConfig.enabled = false;
   raw.booksConfig.enabled = false;
   raw.peopleConfig.enabled = false;
 
-  const norm = ctx.Store.normalizeState(raw);
-  ctx.Store.state = norm;
+  ctx.Store.state = ctx.Store.normalizeState(raw);
   ctx.Store.rebaseline();
 
-  // 1. Domyślna konfiguracja Dziennika: włączony codziennie o 20:00
-  assert.strictEqual(norm.journalConfig.enabled, true);
-  assert.strictEqual(norm.journalConfig.startTime, '20:00');
-  assert.strictEqual(JSON.stringify(norm.journalConfig.activeDays), JSON.stringify([0, 1, 2, 3, 4, 5, 6]));
-
-  // 2. Przed 20:00 nie pojawia się w zadaniach; o 20:00 wskakuje na Matrycę
-  ctx.App.processDueReminders('19:59');
-  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask), false, 'Przed 20:00 Dziennik nie powinien wskakiwać');
-
-  const spawned = ctx.App.processDueReminders('20:00');
-  assert.strictEqual(spawned, true);
-  const jTask = ctx.Store.state.tasks.find(t => t.isJournalTask);
-  assert.ok(jTask && jTask.journalStartTime === '20:00', 'O 20:00 powinno pojawić się zadanie Dziennika');
-  const cardHtml = ctx.App.renderTaskCardHtml(jTask, today, true);
-  assert.ok(cardHtml.includes('Wypełnij dziennik') && cardHtml.includes('20:00'));
-
-  // 3. Zapis odpowiedzi na 3 pytania tworzy wpis i automatycznie odhacza zadanie z Matrycy
-  ctx.App.saveJournalEntry({
-    date: today,
-    awesome: 'Domknąłem ważny projekt i poszedłem pobiegać',
-    improve: 'Wcześniej odłożyć telefon wieczorem',
-    summary: 'Bardzo produktywny i spokojny dzień z dobrą energią.'
-  });
-  assert.strictEqual(ctx.Store.state.journalEntries.length, 1);
-  const entry = ctx.Store.state.journalEntries[0];
-  assert.strictEqual(entry.id, `j_${today}`);
-  assert.ok(entry.awesome.includes('ważny projekt'));
-  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask), false, 'Po zapisaniu wpisu zadanie powinno zniknąć z Matrycy');
-  assert.ok(ctx.Store.state.journalConfig.doneDates.includes(today));
-
-  // Ponowne wywołanie o 20:15 nie może przywrócić dzisiejszego zadania
-  ctx.App.processDueReminders('20:15');
-  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask), false);
-
-  // 4. Renderowanie zakładki Dziennik i modali
-  ctx.App.renderJournal();
-  const jHtml = ctx._elements.get('journalModuleRoot').innerHTML;
-  assert.ok(jHtml.includes('Co dzisiaj zrobiłem zajebiście?'));
-  assert.ok(jHtml.includes('Co mógłbym zrobić lepiej, żeby było zajebiście?'));
-  assert.ok(jHtml.includes('Krótki opis dnia'));
-  assert.ok(jHtml.includes('Archiwum Dziennika'));
-  assert.ok(jHtml.includes('Domknąłem ważny projekt i poszedłem pobiegać'));
-
-  ctx.App.openJournalEntryModal(today);
-  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Co dzisiaj zrobiłem zajebiście?'));
-  ctx.App.openJournalReaderModal(entry.id);
-  assert.ok(ctx._elements.get('modalRoot').innerHTML.includes('Bardzo produktywny i spokojny dzień'));
-
-  // 5. Store.merge (komputer -> telefon) zachowuje wpisy i nie przywraca wykonanego zadania
-  const phone = ctx.Seed.build();
-  delete phone._isSeedOnly;
-  phone.tasks = [{
-    id: jTask.id,
-    title: '📓 Dziennik dnia — 3 pytania',
-    isJournalTask: true,
-    journalDate: today,
-    scheduledDate: today,
-    createdAt: Date.now()
-  }];
-  const merged = ctx.Store.merge(ctx.Store.state, phone);
-  assert.strictEqual(merged.journalEntries.length, 1);
-  assert.strictEqual(merged.tasks.some(t => t.isJournalTask), false, 'Odklikany Dziennik nie może wrócić na telefonie');
-  assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
+  ctx.App.processDueReminders('20:05');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask), false, 'O 20:05 nie powinno powstać zadanie Dziennika i stare isJournalTask powinno zostać wyczyszczone');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.id === 't_journal_old'), false, 'Stare zadanie t_journal_old powinno zostać usunięte');
 });
 
 // 28. Plan tygodnia + cele: 4 interaktywne podzadania (kwadraciki jak w posiłkach) + edycja w Ostrzeniu Piły (v21.6)
@@ -1844,20 +1798,12 @@ function createDevice(mockDb) {
     const raw = ctx.Seed.build();
     delete raw._isSeedOnly;
     raw.tasks = [];
-    raw.saw = [];
+    raw.saw = [
+      { id: 's_eve', title: 'Wieczorny przegląd', roleId: 'r2', q: 2, activeDays: [0, 1, 2, 3, 4, 5, 6], startTime: '20:00', doneDays: [], dismissedDays: [], spawnedDates: [], startDate: '2026-12-18' }
+    ];
     raw.mealsConfig.enabled = false;
     raw.booksConfig.enabled = false;
     raw.peopleConfig.enabled = false;
-    raw.journalConfig = {
-      enabled: true,
-      activeDays: [0, 1, 2, 3, 4, 5, 6],
-      startTime: '20:00',
-      q: 2,
-      roleId: 'r2',
-      doneDates: [],
-      dismissedDates: [],
-      spawnedDates: []
-    };
     raw.reminders = [
       { id: 'c_dec19', date: '2026-12-19', title: 'Przypomnienie z 19.12', note: '', roleId: 'r2', q: 1, done: false, createdAt: 100 }
     ];
@@ -1878,16 +1824,16 @@ function createDevice(mockDb) {
     ctx.App.processDueReminders(new Date(2026, 11, 19, 3, 59));
     assert.strictEqual(ctx.Store.state.tasks.some(t => t.remId === 'c_dec19'), false, 'O 03:59 przypomnienie z 19.12 nie może się pojawić');
 
-    // 3. O 01:30 wieczorny Dziennik (20:00) z 18.12 jest nadal aktywny (nie jest traktowany jako "przed 20:00")
+    // 3. O 01:30 wieczorne zadanie (20:00) z 18.12 jest nadal aktywne (nie jest traktowane jako "przed 20:00")
     assert.strictEqual(ctx.App.isTimeBeforeStart('01:30', '20:00'), false, '01:30 w nocy jest po 20:00 tej samej doby logicznej');
-    assert.ok(ctx.Store.state.tasks.some(t => t.isJournalTask && t.journalDate === '2026-12-18'), 'Dziennik z 18.12 powinien działać po północy do 03:59');
+    assert.ok(ctx.Store.state.tasks.some(t => t.sawId === 's_eve' && t.sawDate === '2026-12-18'), 'Zadanie o 20:00 z 18.12 powinno działać po północy do 03:59');
 
-    // 4. O 04:00 zaczyna się 19.12: przypomnienie z 19.12 się pojawia, a nowy Dziennik z 19.12 czeka do 20:00
-    ctx.Store.state.tasks = ctx.Store.state.tasks.filter(t => !t.isJournalTask);
-    ctx.Store.state.journalConfig.doneDates.push('2026-12-18');
+    // 4. O 04:00 zaczyna się 19.12: przypomnienie z 19.12 się pojawia, a nowe zadanie o 20:00 z 19.12 czeka do 20:00
+    ctx.Store.state.tasks = ctx.Store.state.tasks.filter(t => t.sawId !== 's_eve');
+    ctx.Store.state.saw[0].doneDays.push('2026-12-18');
     ctx.App.processDueReminders(new Date(2026, 11, 19, 4, 0));
     assert.ok(ctx.Store.state.tasks.some(t => t.remId === 'c_dec19'), 'O 04:00 przypomnienie z 19.12 musi się pojawić');
-    assert.strictEqual(ctx.Store.state.tasks.some(t => t.isJournalTask && t.journalDate === '2026-12-19'), false, 'Dziennik z 19.12 o 04:00 musi poczekać do 20:00');
+    assert.strictEqual(ctx.Store.state.tasks.some(t => t.sawId === 's_eve' && t.sawDate === '2026-12-19'), false, 'Zadanie z 19.12 o 04:00 musi poczekać do 20:00');
     assert.strictEqual(ctx.App.isTimeBeforeStart('04:00', '20:00'), true);
 
     passed++;
