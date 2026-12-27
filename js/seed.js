@@ -73,6 +73,8 @@ const Seed = {
         activeDays: [0, 1, 2, 3, 4, 5, 6],
         q: 2,
         roleId: 'r2',
+        weeklyGoalPages: 60,
+        weeklyPagesLog: {},
         doneBookDates: [],
         dismissedBookDates: [],
         spawnedBookDates: []

@@ -2101,6 +2101,82 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
+  // 40. Tygodniowy cel czytania stron książek (domyślnie 60 str./tydz., licznik X/60 na karcie i w Książkach, Store.merge)
+  const weeklyBookName = 'Tygodniowy cel czytania stron (X/60): przyrost, korekta, 2 książki, UI i Store.merge';
+  try {
+    const ctx = createSandbox();
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.books = [
+      { id: 'b1', title: 'Książka 1', totalPages: 300, currentPage: 50, startedAt: '2026-12-08', status: 'reading', createdAt: 100 },
+      { id: 'b2', title: 'Książka 2', totalPages: 200, currentPage: 0, startedAt: '2026-12-20', status: 'reading', createdAt: 200 }
+    ];
+    raw.booksConfig.activeDays = [0, 1, 2, 3, 4, 5]; // 6 dni -> ~10/dz.
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    // 1. Domyślny cel 60 str./tydz.
+    assert.strictEqual(ctx.Store.state.booksConfig.weeklyGoalPages, 60);
+    const mon = '2026-12-21';
+
+    // 2. Przyrost o +20 str. na książce 1
+    ctx.App.updateBookCurrentPage('b1', 70, null, mon);
+    assert.strictEqual(ctx.Store.state.booksConfig.weeklyPagesLog[mon], 20);
+
+    // 3. Korekta pomyłki w dół o -5 str. -> 15 str. (i nigdy poniżej 0)
+    ctx.App.updateBookCurrentPage('b1', 65, null, mon);
+    assert.strictEqual(ctx.Store.state.booksConfig.weeklyPagesLog[mon], 15);
+    ctx.App.updateBookCurrentPage('b1', 40, null, mon);
+    assert.strictEqual(ctx.Store.state.booksConfig.weeklyPagesLog[mon], 0);
+
+    // 4. Ponowny przyrost +30 na b1 i +30 na b2 -> 60/60 (osiągnięty cel!)
+    ctx.App.updateBookCurrentPage('b1', 70, null, mon);
+    ctx.App.updateBookCurrentPage('b2', 30, null, mon);
+    assert.strictEqual(ctx.Store.state.booksConfig.weeklyPagesLog[mon], 60);
+
+    // 5. Renderowanie karty książki na Matrycy i zakładki Książki
+    const wkStats = ctx.App.getWeeklyBookStats(mon);
+    assert.strictEqual(wkStats.read, 60);
+    assert.strictEqual(wkStats.goal, 60);
+    assert.strictEqual(wkStats.perDay, 10);
+    assert.strictEqual(wkStats.done, true);
+
+    const origToday = ctx.App.today;
+    ctx.App.today = () => mon;
+    const cardHtml = ctx.App.renderBookCardWidget(ctx.Store.state.books[0], 't_book_test');
+    assert.ok(cardHtml.includes('Tydzień: <strong>60/60</strong>'), 'Karta powinna pokazywać Tydzień: 60/60');
+    assert.ok(cardHtml.includes('book-weekly-pill done') && cardHtml.includes('✅'), 'Po osiągnięciu celu pigułka powinna mieć klasę done i ✅');
+
+    ctx.App.renderBooks();
+    const booksHtml = ctx._elements.get('booksModuleRoot').innerHTML;
+    assert.ok(booksHtml.includes('~10/dz.'), 'Zakładka Książki powinna pokazywać przelicznik ~10/dz. dla 6 dni i 60 str.');
+    assert.ok(booksHtml.includes('Ten tydzień: <strong>60/60</strong>'), 'Zakładka Książki powinna pokazywać Ten tydzień: 60/60');
+
+    // 6. Zmiana celu na 120 i Store.merge
+    ctx.App.setBooksWeeklyGoal(120);
+    assert.strictEqual(ctx.Store.state.booksConfig.weeklyGoalPages, 120);
+    const otherRaw = ctx.Seed.build();
+    delete otherRaw._isSeedOnly;
+    const other = ctx.Store.normalizeState(otherRaw);
+    other.booksConfig.weeklyGoalPages = 60;
+    other.booksConfig.weeklyPagesLog = { '2026-12-14': 45, [mon]: 10 };
+    other.fieldStamps = { booksConfig: 1 };
+    ctx.Store.state.fieldStamps = { booksConfig: Date.now() + 1000 };
+    const merged = ctx.Store.merge(ctx.Store.state, other);
+    assert.strictEqual(merged.booksConfig.weeklyGoalPages, 120, 'Nowszy cel 120 powinien wygrać w Store.merge');
+    assert.strictEqual(merged.booksConfig.weeklyPagesLog[mon], 60, 'Nowsza wartość bieżącego tygodnia powinna wygrać');
+    assert.strictEqual(merged.booksConfig.weeklyPagesLog['2026-12-14'], 45, 'Starszy tydzień z drugiego urządzenia powinien zostać zachowany');
+    ctx.App.today = origToday;
+
+    passed++;
+    console.log(`  ✅ ${weeklyBookName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: weeklyBookName, err });
+    console.error(`  ❌ ${weeklyBookName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
   console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
   if (failed > 0) {
     process.exit(1);

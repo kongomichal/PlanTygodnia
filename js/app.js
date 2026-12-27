@@ -5758,6 +5758,30 @@ const App = {
     };
   },
 
+  getWeeklyBookStats(overrideTodayStr = null) {
+    const today = overrideTodayStr || this.today();
+    const weekKey = D.weekStart(today);
+    const bc = Store.state.booksConfig || {};
+    const parsedGoal = parseInt(bc.weeklyGoalPages, 10);
+    const goal = (!isNaN(parsedGoal) && parsedGoal >= 1) ? Math.min(10000, parsedGoal) : 60;
+    const log = (bc.weeklyPagesLog && typeof bc.weeklyPagesLog === 'object') ? bc.weeklyPagesLog : {};
+    const read = Math.max(0, parseInt(log[weekKey], 10) || 0);
+    const actDaysCount = Array.isArray(bc.activeDays) ? bc.activeDays.length : 6;
+    const perDay = actDaysCount > 0 ? Math.round((goal / actDaysCount) * 10) / 10 : goal;
+    const pct = Math.min(100, Math.round((read / goal) * 100));
+    return { weekKey, goal, read, actDaysCount, perDay, pct, done: read >= goal };
+  },
+
+  setBooksWeeklyGoal(rawVal) {
+    const bc = Store.state.booksConfig;
+    if (!bc) return;
+    const parsed = parseInt(String(rawVal ?? '').trim(), 10);
+    bc.weeklyGoalPages = (!isNaN(parsed) && parsed >= 1) ? Math.min(10000, parsed) : 60;
+    this.touchBooksConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
   updateBookCurrentPage(bookId, rawPageVal, completeTaskId = null, overrideTodayStr = null) {
     const book = (Store.state.books || []).find(b => b && b.id === bookId);
     if (!book) return null;
@@ -5766,7 +5790,9 @@ const App = {
     const parsed = parseInt(String(rawPageVal ?? '').trim(), 10);
     if (isNaN(parsed)) return null;
 
+    const prevPage = Math.max(0, parseInt(book.currentPage, 10) || 0);
     const clamped = Math.min(totalPages, Math.max(0, parsed));
+    const delta = clamped - prevPage;
     book.currentPage = clamped;
     if (clamped >= totalPages) {
       book.status = 'finished';
@@ -5776,6 +5802,17 @@ const App = {
       book.finishedAt = '';
     }
     book.updatedAt = Date.now();
+
+    if (delta !== 0 && Store.state.booksConfig) {
+      const bc = Store.state.booksConfig;
+      if (!bc.weeklyPagesLog || typeof bc.weeklyPagesLog !== 'object' || Array.isArray(bc.weeklyPagesLog)) {
+        bc.weeklyPagesLog = {};
+      }
+      const weekKey = D.weekStart(today);
+      const curWeekPages = Math.max(0, parseInt(bc.weeklyPagesLog[weekKey], 10) || 0);
+      bc.weeklyPagesLog[weekKey] = Math.max(0, curWeekPages + delta);
+      this.touchBooksConfigStamp();
+    }
 
     // Zsynchronizuj tytuł aktywnego zadania książkowego, jeśli istnieje
     (Store.state.tasks || []).forEach(t => {
@@ -5820,6 +5857,7 @@ const App = {
     }
 
     const st = this.getBookProgress(book);
+    const wk = this.getWeeklyBookStats();
     const formId = `bookCompactForm_${taskId}`;
     return `
       <div class="book-compact-box" onclick="event.stopPropagation()">
@@ -5840,6 +5878,7 @@ const App = {
           <input type="number" name="currentPage" min="0" max="${st.totalPages}" class="input-clean book-compact-input" value="${st.currentPage}" placeholder="${st.currentPage}">
           <span style="font-size:0.71rem; color:var(--text-muted);">/ ${st.totalPages}</span>
           <button type="submit" class="btn" style="padding:2px 8px; font-size:0.7rem;">Zapisz</button>
+          <span class="book-weekly-pill ${wk.done ? 'done' : ''}" title="Przeczytane w tym tygodniu: ${wk.read} z ${wk.goal} str. (${wk.perDay} str./dzień)">${wk.done ? '✅' : '🎯'} Tydzień: <strong>${wk.read}/${wk.goal}</strong></span>
           <button type="button" class="btn btn-primary" style="padding:2px 9px; font-size:0.7rem; margin-left:auto;" onclick="App.submitBookPageFromCard('${book.id}', '${taskId}', document.getElementById('${formId}'), true)" title="Zapisz stronę i odhacz dzisiejsze czytanie">✓ Odhacz</button>
         </form>
       </div>
@@ -6420,6 +6459,7 @@ const App = {
     });
 
     const activeSt = activeBook ? this.getBookProgress(activeBook, today) : null;
+    const wk = this.getWeeklyBookStats(today);
 
     root.innerHTML = `
       <!-- 1. AKTUALNA KSIĄŻKA I USTAWIENIA PRZYPOMNIENIA -->
@@ -6496,6 +6536,14 @@ const App = {
             <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:600;" onchange="App.setBooksRole(this.value)">
               ${Store.state.roles.map(r => `<option value="${r.id}" ${bc.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
             </select>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding-left:10px; border-left:1px solid var(--border);">
+            <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted); white-space:nowrap;">🎯 Cel tyg.:</span>
+            <input type="number" min="1" max="10000" class="input-clean" style="width:66px; padding:4px 6px; font-size:0.75rem; font-weight:800; text-align:center;" value="${wk.goal}" onchange="App.setBooksWeeklyGoal(this.value)" title="Tygodniowy cel stron do przeczytania">
+            <span style="font-size:0.73rem; color:var(--text-muted); white-space:nowrap;">str./tydz.${wk.actDaysCount > 0 ? ` (~${wk.perDay}/dz.)` : ''}</span>
+            <span class="book-weekly-pill ${wk.done ? 'done' : ''}">
+              ${wk.done ? '✅' : '📖'} Ten tydzień: <strong>${wk.read}/${wk.goal}</strong>
+            </span>
           </div>
         </div>
       </div>

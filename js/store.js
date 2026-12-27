@@ -581,11 +581,22 @@ const Store = {
     const rawBookDays = Array.isArray(bc.activeDays)
       ? [...new Set(bc.activeDays.map(n => parseInt(n, 10)).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b)
       : [0, 1, 2, 3, 4, 5, 6];
+    const parsedWeeklyGoal = parseInt(bc.weeklyGoalPages, 10);
+    const weeklyPagesLog = {};
+    if (bc.weeklyPagesLog && typeof bc.weeklyPagesLog === 'object' && !Array.isArray(bc.weeklyPagesLog)) {
+      Object.keys(bc.weeklyPagesLog).forEach(k => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(String(k))) {
+          weeklyPagesLog[k] = Math.max(0, parseInt(bc.weeklyPagesLog[k], 10) || 0);
+        }
+      });
+    }
     s.booksConfig = {
       enabled: bc.enabled !== false,
       activeDays: rawBookDays,
       q: Math.min(4, Math.max(1, parseInt(bc.q, 10) || 2)),
       roleId: (bc.roleId && s.roles.some(r => r.id === bc.roleId)) ? bc.roleId : 'r2',
+      weeklyGoalPages: (!isNaN(parsedWeeklyGoal) && parsedWeeklyGoal >= 1) ? Math.min(10000, parsedWeeklyGoal) : 60,
+      weeklyPagesLog,
       histBooksImportedV1: Boolean(bc.histBooksImportedV1),
       doneBookDates: Array.isArray(bc.doneBookDates) ? [...new Set(bc.doneBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
       dismissedBookDates: Array.isArray(bc.dismissedBookDates) ? [...new Set(bc.dismissedBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
@@ -1131,8 +1142,22 @@ const Store = {
     const tbca = fa['booksConfig'] || 0;
     const tbcb = fb['booksConfig'] || 0;
     const winBc = tbcb > tbca ? bcb : bca;
+    const loseBc = tbcb > tbca ? bca : bcb;
+    const mergedWeeklyLog = {};
+    const logKeys = new Set([
+      ...Object.keys((loseBc.weeklyPagesLog && typeof loseBc.weeklyPagesLog === 'object') ? loseBc.weeklyPagesLog : {}),
+      ...Object.keys((winBc.weeklyPagesLog && typeof winBc.weeklyPagesLog === 'object') ? winBc.weeklyPagesLog : {})
+    ]);
+    logKeys.forEach(k => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(k))) return;
+      const winHas = winBc.weeklyPagesLog && Object.prototype.hasOwnProperty.call(winBc.weeklyPagesLog, k);
+      const rawV = winHas ? winBc.weeklyPagesLog[k] : loseBc.weeklyPagesLog[k];
+      mergedWeeklyLog[k] = Math.max(0, parseInt(rawV, 10) || 0);
+    });
     out.booksConfig = {
       ...winBc,
+      weeklyGoalPages: winBc.weeklyGoalPages || bca.weeklyGoalPages || bcb.weeklyGoalPages || 60,
+      weeklyPagesLog: mergedWeeklyLog,
       histBooksImportedV1: Boolean(bca.histBooksImportedV1 || bcb.histBooksImportedV1),
       doneBookDates: [...new Set([...(bca.doneBookDates || []), ...(bcb.doneBookDates || [])])],
       dismissedBookDates: [...new Set([...(bca.dismissedBookDates || []), ...(bcb.dismissedBookDates || [])])],

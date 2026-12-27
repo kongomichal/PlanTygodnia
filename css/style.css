@@ -2523,6 +2523,26 @@ button { cursor: pointer; }
   text-align: center;
 }
 
+.book-weekly-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-light);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.book-weekly-pill.done {
+  color: var(--emerald);
+  background: var(--emerald-light);
+  border-color: var(--emerald-border);
+}
+
 .books-history-list {
   display: flex;
   flex-direction: column;
