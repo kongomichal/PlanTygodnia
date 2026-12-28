@@ -9804,6 +9804,20 @@ const App = {
     this.renderSpotlightBar();
   },
 
+  spotlightNoteOpen: false,
+
+  toggleSpotlightNote() {
+    this.spotlightNoteOpen = !this.spotlightNoteOpen;
+    const row = document.getElementById('spotlightNoteRow');
+    const btn = document.getElementById('spotlightNoteToggleBtn');
+    const inp = document.getElementById('spotlightNoteInput');
+    if (row && row.style) row.style.display = this.spotlightNoteOpen ? '' : 'none';
+    if (btn && btn.classList) btn.classList.toggle('active', this.spotlightNoteOpen);
+    if (this.spotlightNoteOpen && inp && typeof inp.focus === 'function') {
+      inp.focus();
+    }
+  },
+
   setSpotlightQ(q) {
     const n = parseInt(q, 10);
     this.spotlightQ = (n === 1 || n === 2 || n === 3) ? n : 2;
@@ -9875,6 +9889,9 @@ const App = {
     const title = inp ? String(inp.value || '').trim() : '';
     if (!title) return null;
 
+    const noteInp = (form && form.note) ? form.note : document.getElementById('spotlightNoteInput');
+    const note = noteInp ? String(noteInp.value || '').trim() : '';
+
     const today = overrideTodayStr || this.today();
     const pick = this.pickSmartDate(this.spotlightUrgency, today);
     const roles = Store.state.roles || [];
@@ -9887,7 +9904,7 @@ const App = {
       id: 'c_' + now,
       date: pick.date,
       title,
-      note: '',
+      note,
       roleId,
       q,
       activatedTaskId: null,
@@ -9907,6 +9924,12 @@ const App = {
     }
     this.save();
     if (inp) inp.value = '';
+    if (noteInp) noteInp.value = '';
+    this.spotlightNoteOpen = false;
+    const noteRow = document.getElementById('spotlightNoteRow');
+    const noteBtn = document.getElementById('spotlightNoteToggleBtn');
+    if (noteRow && noteRow.style) noteRow.style.display = 'none';
+    if (noteBtn && noteBtn.classList) noteBtn.classList.remove('active');
     this.renderAll();
 
     const dayNames = ['Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Nd'];

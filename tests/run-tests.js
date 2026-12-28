@@ -2038,15 +2038,19 @@ function createDevice(mockDb) {
     addRems('2026-12-25', 2);
     assert.strictEqual(ctx.App.pickSmartDate('later', '2026-12-23').date, '2026-12-29');
 
-    // 5. submitSpotlightTask w trybie 'today' od razu materializuje zadanie na Matrycy w wybranym Q i filarze
+    // 5. submitSpotlightTask w trybie 'today' od razu materializuje zadanie na Matrycy w wybranym Q, filarze i z notatką
     ctx.App.setSpotlightUrgency('today');
     ctx.App.setSpotlightQ(1);
     ctx.App.setSpotlightRole('r4');
-    const createdToday = ctx.App.submitSpotlightTask({ title: { value: 'Pilna faktura' } }, '2026-12-23');
+    const mockTitleInp = { value: 'Pilna faktura' };
+    const mockNoteInp = { value: 'Kwota 2450 zł, NIP w mailu' };
+    const createdToday = ctx.App.submitSpotlightTask({ title: mockTitleInp, note: mockNoteInp }, '2026-12-23');
     assert.strictEqual(createdToday.date, '2026-12-23');
     assert.strictEqual(createdToday.q, 1);
     assert.strictEqual(createdToday.roleId, 'r4');
-    assert.ok(ctx.Store.state.tasks.some(t => t.remId === createdToday.id && t.q === 1 && t.roleId === 'r4'), 'Zadanie na dziś powinno od razu pojawić się na Matrycy');
+    assert.strictEqual(createdToday.note, 'Kwota 2450 zł, NIP w mailu', 'Notatka z paska Spotlight musi zapisać się w przypomnieniu');
+    assert.strictEqual(mockNoteInp.value, '', 'Pole notatki powinno zostać wyczyszczone po dodaniu zadania');
+    assert.ok(ctx.Store.state.tasks.some(t => t.remId === createdToday.id && t.q === 1 && t.roleId === 'r4' && t.note === 'Kwota 2450 zł, NIP w mailu'), 'Zadanie na dziś powinno od razu pojawić się na Matrycy wraz z notatką');
 
     // 6. submitSpotlightTask w trybie 'later' trafia tylko do Kalendarza na 2026-12-29
     const tasksCountBefore = ctx.Store.state.tasks.length;
