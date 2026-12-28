@@ -2177,6 +2177,70 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
+  // 41. Harmonogram nauki V2: 30 min dziennie przez 23 kolejne dni bez przerw (28.12.2026 - 19.01.2027) w Q1 / r2 (v23.8)
+  const studyV2Name = 'Plan nauki V2: 30 min dziennie bez przerw (28.12–19.01, 23 dni Q1/r2), sprzątanie V1 i Store.merge';
+  try {
+    const ctx = createSandbox();
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.reminders = [
+      { id: 'c_study_2027_05', date: '2026-12-22', title: 'Stary wykonany V1', note: '', roleId: 'r2', q: 1, done: true, createdAt: 10 },
+      { id: 'c_study_2027_07', date: '2026-12-29', title: 'Stary przyszły V1', note: '', roleId: 'r2', q: 1, done: false, createdAt: 11 },
+      { id: 'c_study_2027_23', date: '2027-01-18', title: 'Stary przyszły V1 koniec', note: '', roleId: 'r2', q: 1, done: false, createdAt: 12 },
+      { id: 'c_personal_keep', date: '2026-12-30', title: 'Osobiste przypomnienie', note: '', roleId: 'r1', q: 2, done: false, createdAt: 13 }
+    ];
+    raw.tasks = [
+      { id: 't_from_v1', title: 'Aktywne ze starego V1', remId: 'c_study_2027_07', roleId: 'r2', q: 1, scheduledDate: '2026-12-29', createdAt: 20 }
+    ];
+
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    const didImport = ctx.App.ensureImportedStudyPlanJan2027V2();
+    assert.strictEqual(didImport, true);
+    assert.strictEqual(ctx.Store.state.studyPlanJan2027ImportedV2, true);
+
+    // 1. Stare przyszłe V1 usunięte z śladem w deleted; wykonane V1 i osobiste zachowane
+    assert.strictEqual(ctx.Store.state.reminders.some(r => r.id === 'c_study_2027_07'), false);
+    assert.strictEqual(ctx.Store.state.reminders.some(r => r.id === 'c_study_2027_23'), false);
+    assert.ok(ctx.Store.state.deleted['reminders:c_study_2027_07'] > 0);
+    assert.ok(ctx.Store.state.deleted['reminders:c_study_2027_23'] > 0);
+    assert.strictEqual(ctx.Store.state.tasks.some(t => t.id === 't_from_v1'), false);
+    assert.ok(ctx.Store.state.deleted['tasks:t_from_v1'] > 0);
+    assert.strictEqual(ctx.Store.state.reminders.some(r => r.id === 'c_study_2027_05'), true, 'Wykonane starsze przypomnienie V1 powinno zostać');
+    assert.strictEqual(ctx.Store.state.reminders.some(r => r.id === 'c_personal_keep'), true, 'Osobiste przypomnienie musi zostać');
+
+    // 2. Dokładnie 23 nowe wpisy V2, po 1 na każdy dzień 2026-12-28 .. 2027-01-19 w Q1 / r2
+    const v2Items = ctx.Store.state.reminders.filter(r => /^c_study2_/.test(r.id));
+    assert.strictEqual(v2Items.length, 23);
+    let dCursor = '2026-12-28';
+    for (let i = 0; i < 23; i++) {
+      const match = v2Items.filter(r => r.date === dCursor);
+      assert.strictEqual(match.length, 1, `Powinien być dokładnie 1 blok na dzień ${dCursor}`);
+      assert.strictEqual(match[0].q, 1);
+      assert.strictEqual(match[0].roleId, 'r2');
+      assert.ok(match[0].title.includes('[30 min]'));
+      dCursor = ctx.D.addDays(dCursor, 1);
+    }
+    assert.strictEqual(dCursor, '2027-01-20', 'Ostatni dzień planu musi być 2027-01-19');
+
+    // 3. Idempotentność i Store.merge
+    assert.strictEqual(ctx.App.ensureImportedStudyPlanJan2027V2(), false);
+    const otherRaw = ctx.Seed.build();
+    delete otherRaw._isSeedOnly;
+    const merged = ctx.Store.merge(ctx.Store.state, ctx.Store.normalizeState(otherRaw));
+    assert.strictEqual(merged.studyPlanJan2027ImportedV2, true);
+    assert.strictEqual(merged.reminders.filter(r => /^c_study2_/.test(r.id)).length, 23);
+
+    passed++;
+    console.log(`  ✅ ${studyV2Name}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: studyV2Name, err });
+    console.error(`  ❌ ${studyV2Name}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
   console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
   if (failed > 0) {
     process.exit(1);

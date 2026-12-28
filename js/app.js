@@ -35,6 +35,7 @@ const App = {
       if (!(authAct && window.Sync && !window.Sync.initialSyncComplete)) {
         this.ensureImportedBooks();
         this.ensureImportedStudyPlanJan2027();
+        this.ensureImportedStudyPlanJan2027V2();
       }
       this.renderAll();
     });
@@ -56,6 +57,7 @@ const App = {
     if (!(authActiveInit && window.Sync && !window.Sync.initialSyncComplete)) {
       this.ensureImportedBooks();
       this.ensureImportedStudyPlanJan2027();
+      this.ensureImportedStudyPlanJan2027V2();
     }
     this._lastKnownToday = this.today();
     this.renderAll();
@@ -6269,6 +6271,106 @@ const App = {
       return changed;
     } finally {
       this._importingStudyPlanGuard = false;
+    }
+  },
+
+  STUDY_PLAN_JAN_2027_V2_SEED: [
+    { id: 'c_study2_01', date: '2026-12-28', title: '📚 [30 min] Projekt grupowy – licencjat: podział zadań i zebranie źródeł', note: 'Termin 04.01. Ustal zakres swojej części, zbierz materiały i zrób szkic punktów.' },
+    { id: 'c_study2_02', date: '2026-12-29', title: '📚 [30 min] Projekt grupowy – licencjat: napisanie 1. połowy swojej części', note: 'Termin 04.01. 30 min ciągłego pisania bez poprawiania stylistyki w trakcie.' },
+    { id: 'c_study2_03', date: '2026-12-30', title: '📚 [30 min] Projekt grupowy – licencjat: napisanie 2. połowy swojej części', note: 'Termin 04.01. Domknij treść merytoryczną swojej części projektu.' },
+    { id: 'c_study2_04', date: '2026-12-31', title: '📚 [30 min] Projekt grupowy – licencjat: poprawki, przypisy i wysłanie grupie', note: 'Termin 04.01. Sprawdź spójność swojej części i wyślij grupie do scalenia.' },
+    { id: 'c_study2_05', date: '2027-01-01', title: '📖 [30 min] Psychologia pracy i organizacji (cz. 1/3)', note: 'Kolokwium 16.01. Zbierz notatki/slajdy i przerób pierwszą 1/3 materiału.' },
+    { id: 'c_study2_06', date: '2027-01-02', title: '📚 [30 min] Projekt grupowy – licencjat: przegląd całości po scaleniu', note: 'Termin 04.01. Sprawdź formatowanie, literówki i spójność z częściami reszty grupy.' },
+    { id: 'c_study2_07', date: '2027-01-03', title: '📚 [30 min] Projekt grupowy – licencjat: finalna korekta przed oddaniem (04.01)', note: 'Ostatnie szlify i przygotowanie gotowego pliku PDF/DOCX na jutro.' },
+    { id: 'c_study2_08', date: '2027-01-04', title: '✅ [30 min] Oddanie projektu (licencjat) + Dobór pracowników: kolokwium (cz. 1/2)', note: 'Oddaj projekt grupowy (04.01) i przerób 1. połowę materiału z Doboru pracowników (16.01).' },
+    { id: 'c_study2_09', date: '2027-01-05', title: '📖 [30 min] Psychologia pracy i organizacji (cz. 2/3)', note: 'Kolokwium 16.01. Przerób drugą część materiału i wynotuj kluczowe pojęcia.' },
+    { id: 'c_study2_10', date: '2027-01-06', title: '📖 [30 min] Techniki komunikacji: kolokwium (cz. 1/2)', note: 'Kolokwium 16.01. Przerób 1. połowę materiału: modele, bariery, aktywne słuchanie.' },
+    { id: 'c_study2_11', date: '2027-01-07', title: '📖 [30 min] Dobór pracowników: kolokwium (cz. 2/2)', note: 'Kolokwium 16.01. Dokończ materiał z metod rekrutacji i selekcji.' },
+    { id: 'c_study2_12', date: '2027-01-08', title: '🎤 [30 min] Obrona projektu: Dobór pracowników — przygotowanie wypowiedzi', note: 'Obrona 16.01. Przejrzyj projekt, wypisz 5 głównych tez i możliwe pytania.' },
+    { id: 'c_study2_13', date: '2027-01-09', title: '📖 [30 min] Techniki komunikacji: kolokwium (cz. 2/2)', note: 'Kolokwium 16.01. Dokończ 2. połowę materiału i zrób krótką listę haseł powtórkowych.' },
+    { id: 'c_study2_14', date: '2027-01-10', title: '🎤 [30 min] Obrona projektu: Techniki komunikacji — przygotowanie wypowiedzi', note: 'Obrona 16.01. Ułóż krótki schemat omówienia projektu i odpowiedzi na pytania.' },
+    { id: 'c_study2_15', date: '2027-01-11', title: '📖 [30 min] Psychologia pracy i organizacji (cz. 3/3)', note: 'Kolokwium 16.01. Dokończ ostatnią część materiału i zaznacz najtrudniejsze hasła.' },
+    { id: 'c_study2_16', date: '2027-01-12', title: '⚖️ [30 min] Prawo w mediacjach (cz. 1/2)', note: 'Kolokwium 17.01. Nauka z wyprzedzeniem, żeby w sobotę 16.01 została tylko lekka powtórka.' },
+    { id: 'c_study2_17', date: '2027-01-13', title: '🔁 [30 min] Powtórka aktywna: Psychologia pracy + Dobór pracowników', note: 'Kolokwia 16.01. Odpowiadaj z pamięci na najważniejsze pytania z obu przedmiotów.' },
+    { id: 'c_study2_18', date: '2027-01-14', title: '🔁 [30 min] Powtórka aktywna: Techniki komunikacji + obie obrony projektów', note: 'Zaliczenia 16.01. Przećwicz na głos główne punkty obu obron i kluczowe pojęcia z Komunikacji.' },
+    { id: 'c_study2_19', date: '2027-01-15', title: '⚡ [30 min] Finałowa powtórka na 16.01 (3 kolokwia + 2 obrony)', note: 'Krótki przegląd najtrudniejszych zagadnień i slajdów — bez zarywania nocy przed sobotą.' },
+    { id: 'c_study2_20', date: '2027-01-16', title: '⚖️ [30 min] Prawo w mediacjach (cz. 2/2 — powtórka przed 17.01)', note: 'Po dzisiejszych 5 zaliczeniach zrób przerwę, a potem spokojne 30 min powtórki na jutrzejsze kolokwium.' },
+    { id: 'c_study2_21', date: '2027-01-17', title: '🧠 [30 min] Logika (cz. 1/3: podstawy i schematy zadań)', note: 'Kolokwium 19.01. Po zaliczeniu Mediacji przerób główne prawa i typy zadań z Logiki.' },
+    { id: 'c_study2_22', date: '2027-01-18', title: '🧠 [30 min] Logika (cz. 2/3: rozwiązywanie zadań praktycznych)', note: 'Kolokwium 19.01. 30 min czystej praktyki na zadaniach egzaminacyjnych.' },
+    { id: 'c_study2_23', date: '2027-01-19', title: '⚡ [30 min] Logika (cz. 3/3: szybka rozgrzewka przed kolokwium)', note: 'Dzień ostatniego zaliczenia! Przejrzyj wzory/reguły i zrób 2–3 zadania na rozruch.' }
+  ],
+
+  ensureImportedStudyPlanJan2027V2() {
+    if (!Store.state || this._importingStudyPlanV2Guard) return false;
+    if (Store.state._isSeedOnly && typeof window !== 'undefined' && window.Sync && !window.Sync.user) return false;
+    if (Store.state.studyPlanJan2027ImportedV2) return false;
+
+    this._importingStudyPlanV2Guard = true;
+    try {
+      if (!Array.isArray(Store.state.reminders)) Store.state.reminders = [];
+      if (!Array.isArray(Store.state.tasks)) Store.state.tasks = [];
+      if (!Store.state.deleted || typeof Store.state.deleted !== 'object') Store.state.deleted = {};
+      const deletedMap = Store.state.deleted;
+      const baseTs = Date.now();
+      let changed = false;
+
+      // Posprzątaj niewykonane przyszłe przypomnienia z poprzedniej wersji harmonogramu (V1) od 2026-12-28
+      const removedRemIds = new Set();
+      Store.state.reminders = Store.state.reminders.filter(r => {
+        if (r && /^c_study_2027_/.test(String(r.id || '')) && !r.done && String(r.date || '') >= '2026-12-28') {
+          removedRemIds.add(r.id);
+          deletedMap['reminders:' + r.id] = baseTs;
+          changed = true;
+          return false;
+        }
+        return true;
+      });
+      if (removedRemIds.size > 0) {
+        Store.state.tasks = Store.state.tasks.filter(t => {
+          if (t && t.remId && removedRemIds.has(t.remId)) {
+            deletedMap['tasks:' + t.id] = baseTs;
+            changed = true;
+            return false;
+          }
+          return true;
+        });
+      }
+
+      this.STUDY_PLAN_JAN_2027_V2_SEED.forEach((item, idx) => {
+        if (deletedMap['reminders:' + item.id]) return;
+        if (Store.state.reminders.some(r => r && r.id === item.id)) return;
+        Store.state.reminders.push({
+          id: item.id,
+          date: item.date,
+          title: item.title,
+          note: item.note,
+          roleId: 'r2',
+          q: 1,
+          activatedTaskId: null,
+          done: false,
+          createdAt: baseTs + idx,
+          updatedAt: baseTs + idx
+        });
+        changed = true;
+      });
+
+      Store.state.studyPlanJan2027ImportedV2 = true;
+      const syncObj = (typeof Sync !== 'undefined' ? Sync : window.Sync);
+      if (syncObj && syncObj.isRemoteChange) {
+        Store.persist(false, false, true);
+        if (typeof setTimeout === 'function') {
+          setTimeout(() => {
+            if (syncObj.user && !syncObj.isRemoteChange && typeof syncObj.pushToCloud === 'function') {
+              syncObj.pushToCloud();
+            }
+          }, 150);
+        }
+      } else {
+        Store.persist(true, true, true);
+      }
+      return changed;
+    } finally {
+      this._importingStudyPlanV2Guard = false;
     }
   },
 
