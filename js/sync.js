@@ -26,7 +26,7 @@ const Sync = {
   ],
   META_KEYS: [
     'quickNote', 'mealPlan', 'mealsConfig', 'booksConfig',
-    'peopleConfig', 'journalConfig', 'goals', 'prefs'
+    'bibleConfig', 'peopleConfig', 'journalConfig', 'goals', 'prefs'
   ],
 
   auth: null,
@@ -201,6 +201,10 @@ const Sync = {
         return {
           booksConfig: (s.booksConfig && typeof s.booksConfig === 'object') ? this._cleanClone(s.booksConfig) : {}
         };
+      case 'bibleConfig':
+        return {
+          bibleConfig: (s.bibleConfig && typeof s.bibleConfig === 'object') ? this._cleanClone(s.bibleConfig) : {}
+        };
       case 'peopleConfig':
         return {
           peopleConfig: (s.peopleConfig && typeof s.peopleConfig === 'object') ? this._cleanClone(s.peopleConfig) : {}
@@ -280,7 +284,7 @@ const Sync = {
       state.mealPlan = next;
       return changed;
     }
-    if (metaKey === 'mealsConfig' || metaKey === 'booksConfig' || metaKey === 'peopleConfig' || metaKey === 'journalConfig' || metaKey === 'goals') {
+    if (metaKey === 'mealsConfig' || metaKey === 'booksConfig' || metaKey === 'bibleConfig' || metaKey === 'peopleConfig' || metaKey === 'journalConfig' || metaKey === 'goals') {
       const next = (data[metaKey] && typeof data[metaKey] === 'object') ? this._cleanClone(data[metaKey]) : {};
       const changed = this._stableStringify(state[metaKey] || {}) !== this._stableStringify(next);
       state[metaKey] = next;

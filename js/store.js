@@ -604,6 +604,28 @@ const Store = {
       spawnedBookDates: Array.isArray(bc.spawnedBookDates) ? [...new Set(bc.spawnedBookDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : []
     };
 
+    // Normalizacja modułu Biblia (✝️ — Nowy Testament: 27 ksiąg, 260 rozdziałów, ~5 min/dzień)
+    const bic = (s.bibleConfig && typeof s.bibleConfig === 'object') ? s.bibleConfig : {};
+    const rawBibleDays = Array.isArray(bic.activeDays)
+      ? [...new Set(bic.activeDays.map(n => parseInt(n, 10)).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b)
+      : [0, 1, 2, 3, 4, 5, 6];
+    const validTranslations = ['UBG18', 'BW', 'BG'];
+    const rawPrevIdx = (bic.prevIndex === null || bic.prevIndex === undefined || bic.prevIndex === '') ? null : parseInt(bic.prevIndex, 10);
+    const curBibleIdx = Math.min(259, Math.max(0, parseInt(bic.currentIndex, 10) || 0));
+    s.bibleConfig = {
+      enabled: bic.enabled !== false,
+      activeDays: rawBibleDays,
+      q: Math.min(4, Math.max(1, parseInt(bic.q, 10) || 2)),
+      roleId: (bic.roleId && s.roles.some(r => r.id === bic.roleId)) ? bic.roleId : 'r2',
+      translation: validTranslations.includes(String(bic.translation || '')) ? String(bic.translation) : 'UBG18',
+      currentIndex: curBibleIdx,
+      prevIndex: (rawPrevIdx !== null && !isNaN(rawPrevIdx) && rawPrevIdx >= 0 && rawPrevIdx <= 259) ? rawPrevIdx : null,
+      completedCount: Math.min(260, Math.max(0, parseInt(bic.completedCount, 10) || 0)),
+      doneDates: Array.isArray(bic.doneDates) ? [...new Set(bic.doneDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      dismissedDates: Array.isArray(bic.dismissedDates) ? [...new Set(bic.dismissedDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : [],
+      spawnedDates: Array.isArray(bic.spawnedDates) ? [...new Set(bic.spawnedDates.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))))].sort() : []
+    };
+
     // Normalizacja modułu Bliscy & Rodzina (👥) — rotacja telefonów co tydzień
     if (!Array.isArray(s.people)) s.people = [];
     s.people = s.people.filter(p => p && typeof p === 'object' && p.id && String(p.name || '').trim()).map((p, idx) => ({
@@ -1179,6 +1201,37 @@ const Store = {
         const doneBooks = out.booksConfig.doneBookDates || [];
         const dismBooks = out.booksConfig.dismissedBookDates || [];
         if (bd && (doneBooks.includes(bd) || dismBooks.includes(bd) || doneBooks.some(doneD => doneD >= bd))) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    // Scalanie konfiguracji modułu Biblia (✝️)
+    const bica = ca.bibleConfig || {};
+    const bicb = cb.bibleConfig || {};
+    const tbica = fa['bibleConfig'] || 0;
+    const tbicb = fb['bibleConfig'] || 0;
+    const winBic = tbicb > tbica ? bicb : bica;
+    out.bibleConfig = {
+      ...winBic,
+      doneDates: [...new Set([...(bica.doneDates || []), ...(bicb.doneDates || [])])].sort(),
+      dismissedDates: [...new Set([...(bica.dismissedDates || []), ...(bicb.dismissedDates || [])])].sort(),
+      spawnedDates: [...new Set([...(bica.spawnedDates || []), ...(bicb.spawnedDates || [])])].sort()
+    };
+
+    (out.tasks || []).forEach(t => {
+      if (t && t.isBibleTask && t.restoredFromArchive && t.bibleDate) {
+        out.bibleConfig.doneDates = out.bibleConfig.doneDates.filter(d => d !== t.bibleDate && d !== t.restoredDoneDay);
+        out.bibleConfig.dismissedDates = out.bibleConfig.dismissedDates.filter(d => d !== t.bibleDate && d !== t.restoredDoneDay);
+      }
+    });
+    out.tasks = (out.tasks || []).filter(t => {
+      if (t && t.isBibleTask && !t.restoredFromArchive) {
+        const bd = t.bibleDate || t.scheduledDate;
+        const doneBible = out.bibleConfig.doneDates || [];
+        const dismBible = out.bibleConfig.dismissedDates || [];
+        if (bd && (doneBible.includes(bd) || dismBible.includes(bd) || doneBible.some(doneD => doneD >= bd))) {
           return false;
         }
       }

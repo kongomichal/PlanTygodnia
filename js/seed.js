@@ -79,6 +79,19 @@ const Seed = {
         dismissedBookDates: [],
         spawnedBookDates: []
       },
+      bibleConfig: {
+        enabled: true,
+        activeDays: [0, 1, 2, 3, 4, 5, 6],
+        q: 2,
+        roleId: 'r2',
+        translation: 'UBG18',
+        currentIndex: 0,
+        prevIndex: null,
+        completedCount: 0,
+        doneDates: [],
+        dismissedDates: [],
+        spawnedDates: []
+      },
       people: [],
       peopleConfig: {
         enabled: true,

@@ -101,6 +101,7 @@ function createSandbox() {
           id === 'moreToolsBtn' ||
           id === 'mealsModuleRoot' ||
           id === 'booksModuleRoot' ||
+          id === 'bibleModuleRoot' ||
           id === 'peopleModuleRoot' ||
           id === 'journalModuleRoot' ||
           id === 'sawContainer' ||
@@ -551,6 +552,7 @@ test('Synchronizacja komputer -> telefon: odklikane zadania, cele, kalendarz, za
   const base = ctx.Seed.build();
   delete base._isSeedOnly;
   base.journalConfig.enabled = false;
+  base.bibleConfig.enabled = false;
   base.saw = [{
     id: 's_daily',
     title: 'Biblia',
@@ -1201,6 +1203,7 @@ test('Usunięcie zakładki Dziennik: brak widoku/menu, brak zadania o 20:00 i cz
   raw.saw = [];
   raw.mealsConfig.enabled = false;
   raw.booksConfig.enabled = false;
+  raw.bibleConfig.enabled = false;
   raw.peopleConfig.enabled = false;
 
   ctx.Store.state = ctx.Store.normalizeState(raw);
@@ -1221,6 +1224,7 @@ test('Plan tygodnia + cele: 4 interaktywne podzadania na karcie Matrycy, odkliki
   raw.journalConfig.enabled = false;
   raw.mealsConfig.enabled = false;
   raw.booksConfig.enabled = false;
+  raw.bibleConfig.enabled = false;
   raw.peopleConfig.enabled = false;
   raw.saw = [
     {
@@ -1758,6 +1762,7 @@ function createDevice(mockDb) {
     st.saw = [];
     st.mealsConfig.enabled = false;
     st.booksConfig.enabled = false;
+    st.bibleConfig.enabled = false;
     st.peopleConfig.enabled = false;
     st.journalConfig.enabled = false;
     st.reminders = [{ id: 'c_krople', date: today, title: 'Weryfikacja kropli', note: '', roleId: 'r1', q: 1, done: false, createdAt: 100 }];
@@ -1803,6 +1808,7 @@ function createDevice(mockDb) {
     ];
     raw.mealsConfig.enabled = false;
     raw.booksConfig.enabled = false;
+    raw.bibleConfig.enabled = false;
     raw.peopleConfig.enabled = false;
     raw.reminders = [
       { id: 'c_dec19', date: '2026-12-19', title: 'Przypomnienie z 19.12', note: '', roleId: 'r2', q: 1, done: false, createdAt: 100 }
@@ -1969,6 +1975,7 @@ function createDevice(mockDb) {
     ];
     st.mealsConfig.enabled = false;
     st.booksConfig.enabled = false;
+    st.bibleConfig.enabled = false;
     st.peopleConfig.enabled = false;
     st.journalConfig.enabled = false;
 
@@ -2238,6 +2245,83 @@ function createDevice(mockDb) {
     failed++;
     failures.push({ name: studyV2Name, err });
     console.error(`  ❌ ${studyV2Name}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // 42. Moduł Biblia (✝️ — Nowy Testament: 27 ksiąg, 260 rozdziałów, czytnik, przypomnienie i Store.merge) (v23.9)
+  const bibleName = 'Moduł Biblia (NT): 27 ksiąg / 260 rozdziałów, postęp %, pamięć poprzedniego, Matryca i Store.merge';
+  try {
+    const ctx = createSandbox();
+    const today = ctx.App.today();
+
+    // 1. Kanon Nowego Testamentu: dokładnie 27 ksiąg i 260 rozdziałów
+    assert.strictEqual(ctx.App.BIBLE_NT_BOOKS.length, 27);
+    const totalCh = ctx.App.BIBLE_NT_BOOKS.reduce((s, b) => s + b.chapters, 0);
+    assert.strictEqual(totalCh, 260);
+    assert.strictEqual(ctx.App.getBibleRefByIndex(0).shortRef, 'Mt 1');
+    assert.strictEqual(ctx.App.getBibleRefByIndex(28).shortRef, 'Mk 1');
+    assert.strictEqual(ctx.App.getBibleRefByIndex(259).shortRef, 'Ap 22');
+
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.tasks = [];
+    raw.reminders = [];
+    raw.saw = [];
+    raw.mealsConfig.enabled = false;
+    raw.booksConfig.enabled = false;
+    raw.peopleConfig.enabled = false;
+
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    // 2. Automatyczne przypomnienie na Matrycy (bez duplikatów)
+    assert.strictEqual(ctx.App.processDueReminders('09:00'), true);
+    const bTasks = ctx.Store.state.tasks.filter(t => t.isBibleTask);
+    assert.strictEqual(bTasks.length, 1);
+    assert.ok(bTasks[0].title.includes('Mateusza 1'));
+    ctx.App.processDueReminders('12:00');
+    assert.strictEqual(ctx.Store.state.tasks.filter(t => t.isBibleTask).length, 1, 'Nie może być duplikatu zadania Biblii');
+
+    // 3. Renderowanie karty na Matrycy i zakładki Biblia
+    const cardHtml = ctx.App.renderBibleCardWidget(bTasks[0].id);
+    assert.ok(cardHtml.includes('Mt 1') && cardHtml.includes('0% NT (0/260)') && cardHtml.includes('biblia.deon.pl'));
+
+    ctx.App.renderBible();
+    const viewHtml = ctx._elements.get('bibleModuleRoot').innerHTML;
+    assert.ok(viewHtml.includes('Nowy Testament') && viewHtml.includes('0%') && viewHtml.includes('0/260'));
+    assert.ok(viewHtml.includes('biblia.deon.pl') && viewHtml.includes('Przypomnienie na Matrycy WŁ.'));
+
+    // 4. Przejście do kolejnego fragmentu odhacza zadanie i pamięta wyłącznie poprzedni (Mt 1 -> Mt 2)
+    const progAfter = ctx.App.nextBiblePassage(bTasks[0].id);
+    assert.strictEqual(progAfter.prevIndex, 0);
+    assert.strictEqual(progAfter.currentIndex, 1);
+    assert.strictEqual(progAfter.completedCount, 1);
+    assert.strictEqual(progAfter.pct, 0.4);
+    assert.strictEqual(ctx.Store.state.tasks.some(t => t.isBibleTask), false);
+
+    // 5. Store.merge zachowuje postęp i nie przywraca odklikanego zadania z drugiego urządzenia
+    const phoneRaw = ctx.Seed.build();
+    delete phoneRaw._isSeedOnly;
+    phoneRaw.tasks = [{ id: bTasks[0].id, title: '✝️ Biblia: Ewangelia wg św. Mateusza 1', isBibleTask: true, bibleDate: today, scheduledDate: today, createdAt: 1 }];
+    const merged = ctx.Store.merge(ctx.Store.state, ctx.Store.normalizeState(phoneRaw));
+    assert.strictEqual(merged.bibleConfig.currentIndex, 1);
+    assert.strictEqual(merged.bibleConfig.prevIndex, 0);
+    assert.strictEqual(merged.tasks.some(t => t.isBibleTask), false, 'Odklikane zadanie Biblii nie może wrócić na telefonie');
+
+    // 6. Koniec Nowego Testamentu: 100% (260/260)
+    ctx.Store.state.bibleConfig.currentIndex = 259;
+    ctx.Store.state.bibleConfig.completedCount = 259;
+    const finProg = ctx.App.nextBiblePassage(null);
+    assert.strictEqual(finProg.completedCount, 260);
+    assert.strictEqual(finProg.pct, 100);
+    assert.strictEqual(finProg.isFinished, true);
+
+    passed++;
+    console.log(`  ✅ ${bibleName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: bibleName, err });
+    console.error(`  ❌ ${bibleName}`);
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 

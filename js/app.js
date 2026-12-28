@@ -350,7 +350,7 @@ const App = {
   startEditTask(taskId, ev) {
     if (ev && this._isInteractiveTarget(ev)) return;
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask) return; // Przypomnienia z modułów edytuje się w ich narzędziach
+    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isBibleTask || t.isPeopleTask) return; // Przypomnienia z modułów edytuje się w ich narzędziach
     if (ev) ev.preventDefault();
     this.editingNoteTaskId = null;
     this.editingTaskId = taskId;
@@ -374,7 +374,7 @@ const App = {
 
   saveEditTask(taskId, form) {
     const t = (Store.state.tasks || []).find(x => x.id === taskId);
-    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask) {
+    if (!t || t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isBibleTask || t.isPeopleTask) {
       this.editingTaskId = null;
       this.renderAll();
       return;
@@ -628,6 +628,10 @@ const App = {
               <span>📚 <strong>Książki & Historia czytania</strong></span>
               <span>→</span>
             </button>
+            <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('bible');">
+              <span>✝️ <strong>Biblia (Nowy Testament · ~5 min)</strong></span>
+              <span>→</span>
+            </button>
             <button type="button" class="mobile-menu-item" onclick="App.closeModal(); App.switchTab('people');">
               <span>👥 <strong>Bliscy & Rodzina</strong></span>
               <span>→</span>
@@ -664,7 +668,7 @@ const App = {
 
   /* ---- NAWIGACJA PASKA BOCZNEGO NARZĘDZI ---- */
   activeTab: 'matrix',
-  MORE_TOOLS_TABS: ['meals', 'books', 'people', 'saw', 'goals', 'mind', 'archive'],
+  MORE_TOOLS_TABS: ['meals', 'books', 'bible', 'people', 'saw', 'goals', 'mind', 'archive'],
 
   toggleMoreToolsMenu(ev) {
     if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
@@ -689,6 +693,7 @@ const App = {
     else if (target === 'work_calendar') this.renderWorkCalendar();
     else if (target === 'meals') this.renderMeals();
     else if (target === 'books') this.renderBooks();
+    else if (target === 'bible') { this.renderBible(); this.loadCurrentBiblePassage(); }
     else if (target === 'people') this.renderPeople();
     else if (target === 'later') this.renderLater();
     else if (target === 'matrix') {
@@ -738,11 +743,12 @@ const App = {
   },
 
   renderTaskCardHtml(t, today, showRolePill = false) {
-    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isPeopleTask);
+    const isAutoTask = Boolean(t.sawId || t.isShoppingTask || t.isDailyMealsTask || t.isBookTask || t.isBibleTask || t.isPeopleTask);
     if (!isAutoTask && this.editingTaskId === t.id) {
       return `<div class="task-row task-row-macos">${this.renderInlineTaskEditor(t)}</div>`;
     }
     const isBookTask = Boolean(t.isBookTask);
+    const isBibleTask = Boolean(t.isBibleTask);
     const activeBookObj = isBookTask ? this.getBookForTask(t) : null;
     const isShoppingTask = Boolean(t.isShoppingTask);
     const isDailyMealsTask = Boolean(t.isDailyMealsTask);
@@ -750,9 +756,10 @@ const App = {
     const sawObj = t.sawId ? (Store.state.saw || []).find(s => s && s.id === t.sawId) : null;
     const hasSawChecklist = Boolean(sawObj && Array.isArray(sawObj.checklist) && sawObj.checklist.length > 0);
     const personObj = isPeopleTask ? (Store.state.people || []).find(p => p && p.id === t.personId) : null;
+    const bibleProg = isBibleTask ? this.getBibleProgress() : null;
     const displayTitle = isBookTask
       ? (activeBookObj ? `📚 Książka: „${activeBookObj.title}”` : '📚 Czytanie książki')
-      : (isPeopleTask && personObj ? `👥 Zadzwoń / napisz: ${personObj.name}` : t.title);
+      : (isBibleTask && bibleProg ? `✝️ Biblia: ${bibleProg.currentRef.label}` : (isPeopleTask && personObj ? `👥 Zadzwoń / napisz: ${personObj.name}` : t.title));
     const r = showRolePill ? Store.state.roles.find(x => x.id === t.roleId) : null;
     const rawDiff = D.diff(today, t.scheduledDate || today);
     const delay = Math.max(0, rawDiff);
@@ -763,6 +770,7 @@ const App = {
     const desktopBadgesHtml = [
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;">🎯 Cel</span>` : '',
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
+      isBibleTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">✝️ ${this.esc((t.bibleDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800; cursor:pointer;" onclick="App.switchTab('people')" title="Otwórz listę Bliscy & Rodzina">👥 Bliscy</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 Zakupy ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ Posiłki ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
@@ -775,6 +783,7 @@ const App = {
     const mobileBadgesHtml = [
       t.isGoalSubtask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); border:1px solid var(--border); font-weight:800;" title="Podzadanie celu">🎯</span>` : '',
       isBookTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">📚 ${this.esc((t.bookDate || t.scheduledDate || '').slice(5))}</span>` : '',
+      isBibleTask ? `<span class="task-meta-pill" style="color:var(--accent); background:var(--accent-light); font-weight:700;">✝️ ${this.esc((t.bibleDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isPeopleTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;" onclick="App.switchTab('people')">👥</span>` : '',
       isShoppingTask ? `<span class="task-meta-pill" style="color:var(--amber); background:var(--amber-light); border:1px solid rgba(217,119,6,0.3); font-weight:800;">🥕 ${this.esc((t.shopDate || t.scheduledDate || '').slice(5))}</span>` : '',
       isDailyMealsTask ? `<span class="task-meta-pill" style="color:var(--emerald); background:var(--emerald-light); border:1px solid var(--emerald-border); font-weight:800;">🍽️ ${this.esc((t.mealDate || t.scheduledDate || '').slice(5))}</span>` : '',
@@ -794,10 +803,10 @@ const App = {
 
     const accentBorderStyle = (t.sawId || isDailyMealsTask)
       ? 'border-left: 3px solid var(--emerald);'
-      : ((isShoppingTask || isPeopleTask) ? 'border-left: 3px solid var(--amber);' : (isBookTask ? 'border-left: 3px solid var(--accent);' : ''));
+      : ((isShoppingTask || isPeopleTask) ? 'border-left: 3px solid var(--amber);' : ((isBookTask || isBibleTask) ? 'border-left: 3px solid var(--accent);' : ''));
 
     return `
-      <div class="task-row task-row-macos ${(isBookTask || isShoppingTask || isDailyMealsTask || hasSawChecklist) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
+      <div class="task-row task-row-macos ${(isBookTask || isBibleTask || isShoppingTask || isDailyMealsTask || hasSawChecklist) ? 'task-row-book' : ''} ${!isAutoTask ? 'task-row-editable' : ''}" style="${accentBorderStyle}" ${dblAttr}>
         <!-- Pasek górny na telefonie: wszystko w JEDNEJ linii (Checkbox + Filar + Data + Opóźnienie + Q + Akcje) -->
         <div class="task-mobile-meta-bar">
           <div class="task-mobile-meta-left">
@@ -820,7 +829,7 @@ const App = {
               <span class="task-title-main ${!isAutoTask ? 'task-editable-title' : ''}" ${dblTitle}>${this.esc(displayTitle)}</span>
               <span class="desktop-task-badges">${desktopBadgesHtml}</span>
             </div>
-            ${isBookTask ? '' : this.renderTaskNoteBlock(t)}
+            ${(isBookTask || isBibleTask) ? '' : this.renderTaskNoteBlock(t)}
           </div>
           <div class="desktop-task-controls">
             ${desktopRolePillHtml}
@@ -830,6 +839,7 @@ const App = {
           </div>
         </div>
         ${isBookTask ? this.renderBookCardWidget(activeBookObj, t.id) : ''}
+        ${isBibleTask ? this.renderBibleCardWidget(t.id) : ''}
         ${isShoppingTask ? this.renderShoppingCardWidget(t) : ''}
         ${isDailyMealsTask ? this.renderDailyMealsCardWidget(t) : ''}
         ${hasSawChecklist ? this.renderSawChecklistCardWidget(t, sawObj) : ''}
@@ -986,6 +996,15 @@ const App = {
         if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
         if (!bc.spawnedBookDates.includes(dStr)) bc.spawnedBookDates.push(dStr);
       }
+      if (t.isBibleTask && Store.state.bibleConfig) {
+        const bic = Store.state.bibleConfig;
+        const dStr = t.bibleDate || t.scheduledDate || today;
+        if (!Array.isArray(bic.dismissedDates)) bic.dismissedDates = [];
+        if (!bic.dismissedDates.includes(dStr)) bic.dismissedDates.push(dStr);
+        if (!Array.isArray(bic.spawnedDates)) bic.spawnedDates = [];
+        if (!bic.spawnedDates.includes(dStr)) bic.spawnedDates.push(dStr);
+        this.touchBibleConfigStamp();
+      }
       if (t.isPeopleTask && Store.state.peopleConfig) {
         const pc = Store.state.peopleConfig;
         const wk = t.peopleWeek || D.weekStart(today);
@@ -1124,6 +1143,15 @@ const App = {
       if (!Array.isArray(bc.spawnedBookDates)) bc.spawnedBookDates = [];
       if (!bc.spawnedBookDates.includes(dStr)) bc.spawnedBookDates.push(dStr);
     }
+    if (t && t.isBibleTask && Store.state.bibleConfig) {
+      const bic = Store.state.bibleConfig;
+      const dStr = t.bibleDate || t.scheduledDate || this.today();
+      if (!Array.isArray(bic.dismissedDates)) bic.dismissedDates = [];
+      if (!bic.dismissedDates.includes(dStr)) bic.dismissedDates.push(dStr);
+      if (!Array.isArray(bic.spawnedDates)) bic.spawnedDates = [];
+      if (!bic.spawnedDates.includes(dStr)) bic.spawnedDates.push(dStr);
+      this.touchBibleConfigStamp();
+    }
     // 6. Jeśli zadanie było tygodniowym przypomnieniem Bliscy & Rodzina — oznacz tydzień jako odrzucony
     if (t && t.isPeopleTask && Store.state.peopleConfig) {
       const pc = Store.state.peopleConfig;
@@ -1228,6 +1256,18 @@ const App = {
       if (!bc.spawnedBookDates.includes(today)) bc.spawnedBookDates.push(today);
     }
 
+    if (t.isBibleTask && Store.state.bibleConfig) {
+      const bic = Store.state.bibleConfig;
+      const bibleDay = t.bibleDate || t.scheduledDate || today;
+      if (!Array.isArray(bic.doneDates)) bic.doneDates = [];
+      if (!Array.isArray(bic.spawnedDates)) bic.spawnedDates = [];
+      if (!bic.doneDates.includes(bibleDay)) bic.doneDates.push(bibleDay);
+      if (!bic.spawnedDates.includes(bibleDay)) bic.spawnedDates.push(bibleDay);
+      if (!bic.doneDates.includes(today)) bic.doneDates.push(today);
+      if (!bic.spawnedDates.includes(today)) bic.spawnedDates.push(today);
+      this.touchBibleConfigStamp();
+    }
+
     if (t.isPeopleTask && Store.state.peopleConfig) {
       const pc = Store.state.peopleConfig;
       const wk = t.peopleWeek || D.weekStart(today);
@@ -1302,6 +1342,8 @@ const App = {
       isBookTask: Boolean(t.isBookTask),
       bookId: t.bookId || null,
       bookDate: t.bookDate || null,
+      isBibleTask: Boolean(t.isBibleTask),
+      bibleDate: t.bibleDate || null,
       isPeopleTask: Boolean(t.isPeopleTask),
       personId: t.personId || null,
       peopleWeek: t.peopleWeek || null,
@@ -1782,6 +1824,47 @@ const App = {
     const beforeJournalClean = (Store.state.tasks || []).length;
     Store.state.tasks = (Store.state.tasks || []).filter(t => !(t && t.isJournalTask));
     if (Store.state.tasks.length !== beforeJournalClean) changed = true;
+
+    // 2f. Automatyczne przypomnienie czytania Biblii (✝️ — Nowy Testament, ~5 min/dzień)
+    const bic = Store.state.bibleConfig;
+    if (bic && bic.enabled !== false) {
+      if (!Array.isArray(bic.doneDates)) bic.doneDates = [];
+      if (!Array.isArray(bic.dismissedDates)) bic.dismissedDates = [];
+      if (!Array.isArray(bic.spawnedDates)) bic.spawnedDates = [];
+
+      const activeBibleTasks = (Store.state.tasks || [])
+        .filter(t => t && t.isBibleTask)
+        .sort((a, b) => String(a.scheduledDate || '').localeCompare(String(b.scheduledDate || '')));
+      if (activeBibleTasks.length > 1) {
+        const dropIds = new Set(activeBibleTasks.slice(1).map(t => t.id));
+        Store.state.tasks = Store.state.tasks.filter(t => !dropIds.has(t.id));
+        changed = true;
+      }
+
+      const hasUnfinishedBible = (Store.state.tasks || []).some(t => t && t.isBibleTask);
+      const biActDays = Array.isArray(bic.activeDays) ? bic.activeDays : [0, 1, 2, 3, 4, 5, 6];
+      const biTaskId = `t_bible_${today}`;
+      const biWasDeleted = Boolean(Store.state.deleted && Store.state.deleted['tasks:' + biTaskId]);
+      if (!hasUnfinishedBible && biActDays.includes(D.dow(today)) && !bic.doneDates.includes(today) && !bic.dismissedDates.includes(today) && !bic.spawnedDates.includes(today) && !biWasDeleted) {
+        const ref = this.getBibleRefByIndex(bic.currentIndex || 0);
+        Store.state.tasks.push({
+          id: biTaskId,
+          title: `✝️ Biblia: ${ref.label}`,
+          note: '',
+          roleId: bic.roleId || 'r2',
+          q: Number(bic.q) || 2,
+          scheduledDate: today,
+          isBibleTask: true,
+          bibleDate: today,
+          delayDays: 0,
+          year: parseInt(today.slice(0, 4), 10) || Store.state.year,
+          createdAt: Date.now()
+        });
+        bic.spawnedDates.push(today);
+        spawnedNewTask = true;
+        changed = true;
+      }
+    }
 
     // 3. Aktualizacja pola delayDays na wszystkich aktywnych zadaniach
     (Store.state.tasks || []).forEach(t => {
@@ -5380,6 +5463,25 @@ const App = {
       Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBookTask);
     }
 
+    if (item.isBibleTask) {
+      const targetBibleDate = item.bibleDate || item.scheduledDate || today;
+      restoredTask.isBibleTask = true;
+      restoredTask.bibleDate = targetBibleDate;
+      restoredTask.restoredFromArchive = true;
+      restoredTask.restoredDoneDay = doneDayStr;
+      if (Store.state.bibleConfig) {
+        const bic = Store.state.bibleConfig;
+        if (Array.isArray(bic.doneDates)) {
+          bic.doneDates = bic.doneDates.filter(d => d !== targetBibleDate && d !== doneDayStr);
+        }
+        if (Array.isArray(bic.dismissedDates)) {
+          bic.dismissedDates = bic.dismissedDates.filter(d => d !== targetBibleDate && d !== doneDayStr);
+        }
+        this.touchBibleConfigStamp();
+      }
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBibleTask);
+    }
+
     if (item.isPeopleTask) {
       const targetWeek = item.peopleWeek || D.weekStart(item.scheduledDate || today);
       restoredTask.isPeopleTask = true;
@@ -6738,6 +6840,487 @@ const App = {
             Brak książek na liście. Kliknij „+ Dodaj książkę”, aby rozpocząć śledzenie pierwszej lektury.
           </div>
         `}
+      </div>
+    `;
+  },
+
+  /* ============================================================================
+     MODUŁ: BIBLIA (✝️ — NOWY TESTAMENT: 27 KSIĄG, 260 ROZDZIAŁÓW, ~5 MIN/DZIEŃ)
+     ============================================================================ */
+  BIBLE_NT_BOOKS: [
+    { num: 40, abbr: 'Mt', name: 'Ewangelia wg św. Mateusza', chapters: 28 },
+    { num: 41, abbr: 'Mk', name: 'Ewangelia wg św. Marka', chapters: 16 },
+    { num: 42, abbr: 'Łk', name: 'Ewangelia wg św. Łukasza', chapters: 24 },
+    { num: 43, abbr: 'J', name: 'Ewangelia wg św. Jana', chapters: 21 },
+    { num: 44, abbr: 'Dz', name: 'Dzieje Apostolskie', chapters: 28 },
+    { num: 45, abbr: 'Rz', name: 'List do Rzymian', chapters: 16 },
+    { num: 46, abbr: '1 Kor', name: '1. List do Koryntian', chapters: 16 },
+    { num: 47, abbr: '2 Kor', name: '2. List do Koryntian', chapters: 13 },
+    { num: 48, abbr: 'Ga', name: 'List do Galatów', chapters: 6 },
+    { num: 49, abbr: 'Ef', name: 'List do Efezjan', chapters: 6 },
+    { num: 50, abbr: 'Flp', name: 'List do Filipian', chapters: 4 },
+    { num: 51, abbr: 'Kol', name: 'List do Kolosan', chapters: 4 },
+    { num: 52, abbr: '1 Tes', name: '1. List do Tesaloniczan', chapters: 5 },
+    { num: 53, abbr: '2 Tes', name: '2. List do Tesaloniczan', chapters: 3 },
+    { num: 54, abbr: '1 Tm', name: '1. List do Tymoteusza', chapters: 6 },
+    { num: 55, abbr: '2 Tm', name: '2. List do Tymoteusza', chapters: 4 },
+    { num: 56, abbr: 'Tt', name: 'List do Tytusa', chapters: 3 },
+    { num: 57, abbr: 'Flm', name: 'List do Filemona', chapters: 1 },
+    { num: 58, abbr: 'Hbr', name: 'List do Hebrajczyków', chapters: 13 },
+    { num: 59, abbr: 'Jk', name: 'List św. Jakuba', chapters: 5 },
+    { num: 60, abbr: '1 P', name: '1. List św. Piotra', chapters: 5 },
+    { num: 61, abbr: '2 P', name: '2. List św. Piotra', chapters: 3 },
+    { num: 62, abbr: '1 J', name: '1. List św. Jana', chapters: 5 },
+    { num: 63, abbr: '2 J', name: '2. List św. Jana', chapters: 1 },
+    { num: 64, abbr: '3 J', name: '3. List św. Jana', chapters: 1 },
+    { num: 65, abbr: 'Jud', name: 'List św. Judy', chapters: 1 },
+    { num: 66, abbr: 'Ap', name: 'Apokalipsa św. Jana', chapters: 22 }
+  ],
+  BIBLE_NT_TOTAL_CHAPTERS: 260,
+  _bibleCache: {},
+  _bibleViewingPrev: false,
+  _bibleLoading: false,
+  _bibleError: '',
+
+  getBibleRefByIndex(idx) {
+    const clamped = Math.min(this.BIBLE_NT_TOTAL_CHAPTERS - 1, Math.max(0, parseInt(idx, 10) || 0));
+    let rem = clamped;
+    for (const bk of this.BIBLE_NT_BOOKS) {
+      if (rem < bk.chapters) {
+        const chapter = rem + 1;
+        const shortRef = `${bk.abbr} ${chapter}`;
+        const label = `${bk.name} ${chapter}`;
+        const deonUrl = `https://biblia.deon.pl/szukaj.php?szukaj=${encodeURIComponent(shortRef)}`;
+        return {
+          index: clamped,
+          bookNum: bk.num,
+          abbr: bk.abbr,
+          bookName: bk.name,
+          chapter,
+          bookChapters: bk.chapters,
+          shortRef,
+          label,
+          deonUrl
+        };
+      }
+      rem -= bk.chapters;
+    }
+    const last = this.BIBLE_NT_BOOKS[this.BIBLE_NT_BOOKS.length - 1];
+    return {
+      index: this.BIBLE_NT_TOTAL_CHAPTERS - 1,
+      bookNum: last.num,
+      abbr: last.abbr,
+      bookName: last.name,
+      chapter: last.chapters,
+      bookChapters: last.chapters,
+      shortRef: `${last.abbr} ${last.chapters}`,
+      label: `${last.name} ${last.chapters}`,
+      deonUrl: `https://biblia.deon.pl/szukaj.php?szukaj=${encodeURIComponent(`${last.abbr} ${last.chapters}`)}`
+    };
+  },
+
+  getBibleProgress() {
+    const bc = Store.state.bibleConfig || {};
+    const currentIndex = Math.min(this.BIBLE_NT_TOTAL_CHAPTERS - 1, Math.max(0, parseInt(bc.currentIndex, 10) || 0));
+    const rawPrev = (bc.prevIndex === null || bc.prevIndex === undefined || bc.prevIndex === '') ? null : parseInt(bc.prevIndex, 10);
+    const prevIndex = (rawPrev !== null && !isNaN(rawPrev) && rawPrev >= 0 && rawPrev < this.BIBLE_NT_TOTAL_CHAPTERS) ? rawPrev : null;
+    const completedCount = Math.min(this.BIBLE_NT_TOTAL_CHAPTERS, Math.max(0, parseInt(bc.completedCount, 10) || 0));
+    const pct = Math.round((completedCount / this.BIBLE_NT_TOTAL_CHAPTERS) * 1000) / 10;
+    return {
+      currentIndex,
+      prevIndex,
+      completedCount,
+      totalChapters: this.BIBLE_NT_TOTAL_CHAPTERS,
+      pct,
+      isFinished: completedCount >= this.BIBLE_NT_TOTAL_CHAPTERS,
+      currentRef: this.getBibleRefByIndex(currentIndex),
+      prevRef: prevIndex !== null ? this.getBibleRefByIndex(prevIndex) : null
+    };
+  },
+
+  touchBibleConfigStamp() {
+    if (!Store.state.fieldStamps) Store.state.fieldStamps = {};
+    Store.state.fieldStamps['bibleConfig'] = Date.now();
+  },
+
+  toggleBibleReminderEnabled() {
+    const bic = Store.state.bibleConfig;
+    if (!bic) return;
+    bic.enabled = !bic.enabled;
+    this.touchBibleConfigStamp();
+    if (!bic.enabled) {
+      Store.state.tasks = (Store.state.tasks || []).filter(t => !t.isBibleTask);
+    } else {
+      this.processDueReminders();
+    }
+    this.save();
+    this.renderAll();
+  },
+
+  toggleBibleWeekday(dowIdx) {
+    const bic = Store.state.bibleConfig;
+    if (!bic) return;
+    if (!Array.isArray(bic.activeDays)) bic.activeDays = [0, 1, 2, 3, 4, 5, 6];
+    const today = this.today();
+    const i = bic.activeDays.indexOf(dowIdx);
+    if (i >= 0) {
+      bic.activeDays.splice(i, 1);
+      if (D.dow(today) === dowIdx) {
+        Store.state.tasks = (Store.state.tasks || []).filter(t => !(t.isBibleTask && t.bibleDate === today));
+        bic.spawnedDates = (bic.spawnedDates || []).filter(d => d !== today);
+      }
+    } else {
+      bic.activeDays.push(dowIdx);
+      if (D.dow(today) === dowIdx) {
+        bic.spawnedDates = (bic.spawnedDates || []).filter(d => d !== today);
+      }
+    }
+    bic.activeDays.sort((a, b) => a - b);
+    this.touchBibleConfigStamp();
+    this.processDueReminders();
+    this.save();
+    this.renderAll();
+  },
+
+  setBibleQ(qVal) {
+    const bic = Store.state.bibleConfig;
+    if (!bic) return;
+    bic.q = Math.min(4, Math.max(1, parseInt(qVal, 10) || 2));
+    (Store.state.tasks || []).forEach(t => { if (t.isBibleTask) t.q = bic.q; });
+    this.touchBibleConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  setBibleRole(roleId) {
+    const bic = Store.state.bibleConfig;
+    if (!bic) return;
+    bic.roleId = roleId || 'r2';
+    (Store.state.tasks || []).forEach(t => { if (t.isBibleTask) t.roleId = bic.roleId; });
+    this.touchBibleConfigStamp();
+    this.save();
+    this.renderAll();
+  },
+
+  setBibleTranslation(tr) {
+    const bic = Store.state.bibleConfig;
+    if (!bic) return;
+    const valid = ['UBG18', 'BW', 'BG'];
+    bic.translation = valid.includes(String(tr)) ? String(tr) : 'UBG18';
+    this._bibleCache = {};
+    this.touchBibleConfigStamp();
+    this.save();
+    this.renderBible();
+    this.loadCurrentBiblePassage();
+  },
+
+  spawnBibleTaskNow() {
+    const bic = Store.state.bibleConfig;
+    if (!bic) return;
+    const today = this.today();
+    if ((Store.state.tasks || []).some(t => t.isBibleTask)) {
+      this.switchTab('matrix');
+      return;
+    }
+    bic.doneDates = (bic.doneDates || []).filter(d => d !== today);
+    bic.dismissedDates = (bic.dismissedDates || []).filter(d => d !== today);
+    const biTaskId = `t_bible_${today}`;
+    if (Store.state.deleted) delete Store.state.deleted[`tasks:${biTaskId}`];
+    if (!Array.isArray(bic.spawnedDates)) bic.spawnedDates = [];
+    if (!bic.spawnedDates.includes(today)) bic.spawnedDates.push(today);
+    const ref = this.getBibleRefByIndex(bic.currentIndex || 0);
+    Store.state.tasks.push({
+      id: biTaskId,
+      title: `✝️ Biblia: ${ref.label}`,
+      note: '',
+      roleId: bic.roleId || 'r2',
+      q: Number(bic.q) || 2,
+      scheduledDate: today,
+      isBibleTask: true,
+      bibleDate: today,
+      delayDays: 0,
+      year: parseInt(today.slice(0, 4), 10) || Store.state.year,
+      createdAt: Date.now()
+    });
+    this.touchBibleConfigStamp();
+    this.save();
+    this.switchTab('matrix');
+  },
+
+  _pruneBibleCache(keepCurrentKey, keepPrevKey) {
+    const keep = new Set([keepCurrentKey, keepPrevKey].filter(Boolean));
+    Object.keys(this._bibleCache).forEach(k => {
+      if (!keep.has(k)) delete this._bibleCache[k];
+    });
+  },
+
+  async loadBiblePassage(targetIdx = null) {
+    if (typeof fetch !== 'function') return null;
+    const bic = Store.state.bibleConfig || {};
+    const prog = this.getBibleProgress();
+    const tr = bic.translation || 'UBG18';
+    const idx = targetIdx !== null ? targetIdx : (this._bibleViewingPrev && prog.prevIndex !== null ? prog.prevIndex : prog.currentIndex);
+    const ref = this.getBibleRefByIndex(idx);
+    const cacheKey = `${tr}:${ref.index}`;
+
+    if (Array.isArray(this._bibleCache[cacheKey]) && this._bibleCache[cacheKey].length > 0) {
+      this._bibleError = '';
+      this._bibleLoading = false;
+      this.renderBible();
+      return this._bibleCache[cacheKey];
+    }
+
+    this._bibleLoading = true;
+    this._bibleError = '';
+    this.renderBible();
+    try {
+      const resp = await fetch(`https://bolls.life/get-text/${encodeURIComponent(tr)}/${ref.bookNum}/${ref.chapter}/`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (!Array.isArray(data) || data.length === 0) throw new Error('Brak tekstu dla wybranego fragmentu.');
+      const cleaned = data.map(v => ({
+        verse: parseInt(v.verse, 10) || 0,
+        text: String(v.text || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+      })).filter(v => v.verse > 0 && v.text);
+      this._bibleCache[cacheKey] = cleaned;
+      this._pruneBibleCache(`${tr}:${prog.currentIndex}`, prog.prevIndex !== null ? `${tr}:${prog.prevIndex}` : null);
+      this._bibleError = '';
+      return cleaned;
+    } catch (err) {
+      this._bibleError = 'Nie udało się pobrać tekstu z sieci. Sprawdź połączenie albo otwórz ten rozdział na biblia.deon.pl.';
+      return null;
+    } finally {
+      this._bibleLoading = false;
+      this.renderBible();
+    }
+  },
+
+  loadCurrentBiblePassage() {
+    return this.loadBiblePassage(null);
+  },
+
+  nextBiblePassage(completeTaskId = null) {
+    const bic = Store.state.bibleConfig;
+    if (!bic) return null;
+    const prevCur = Math.min(this.BIBLE_NT_TOTAL_CHAPTERS - 1, Math.max(0, parseInt(bic.currentIndex, 10) || 0));
+    bic.prevIndex = prevCur;
+    bic.completedCount = Math.min(this.BIBLE_NT_TOTAL_CHAPTERS, Math.max(parseInt(bic.completedCount, 10) || 0, prevCur + 1));
+    if (prevCur < this.BIBLE_NT_TOTAL_CHAPTERS - 1) {
+      bic.currentIndex = prevCur + 1;
+    }
+    this._bibleViewingPrev = false;
+    const nextRef = this.getBibleRefByIndex(bic.currentIndex);
+    (Store.state.tasks || []).forEach(t => {
+      if (t && t.isBibleTask) t.title = `✝️ Biblia: ${nextRef.label}`;
+    });
+    const tr = bic.translation || 'UBG18';
+    this._pruneBibleCache(`${tr}:${bic.currentIndex}`, `${tr}:${bic.prevIndex}`);
+    this.touchBibleConfigStamp();
+
+    if (completeTaskId) {
+      this.doneTask(completeTaskId);
+    } else {
+      this.save();
+      this.renderAll();
+    }
+    if (this.activeTab === 'bible') {
+      this.loadCurrentBiblePassage();
+    }
+    return this.getBibleProgress();
+  },
+
+  toggleBibleViewPrev() {
+    const prog = this.getBibleProgress();
+    if (prog.prevIndex === null) return;
+    this._bibleViewingPrev = !this._bibleViewingPrev;
+    this.renderBible();
+    this.loadCurrentBiblePassage();
+  },
+
+  restorePrevBibleAsCurrent() {
+    const bic = Store.state.bibleConfig;
+    if (!bic || bic.prevIndex === null || bic.prevIndex === undefined) return;
+    const restoredIdx = Math.min(this.BIBLE_NT_TOTAL_CHAPTERS - 1, Math.max(0, parseInt(bic.prevIndex, 10) || 0));
+    bic.currentIndex = restoredIdx;
+    bic.prevIndex = null;
+    if ((parseInt(bic.completedCount, 10) || 0) > restoredIdx) {
+      bic.completedCount = restoredIdx;
+    }
+    this._bibleViewingPrev = false;
+    const ref = this.getBibleRefByIndex(restoredIdx);
+    (Store.state.tasks || []).forEach(t => {
+      if (t && t.isBibleTask) t.title = `✝️ Biblia: ${ref.label}`;
+    });
+    this.touchBibleConfigStamp();
+    this.save();
+    this.renderAll();
+    if (this.activeTab === 'bible') {
+      this.loadCurrentBiblePassage();
+    }
+  },
+
+  openBibleReaderFromCard() {
+    this.switchTab('bible');
+  },
+
+  renderBibleCardWidget(taskId) {
+    const prog = this.getBibleProgress();
+    const ref = prog.currentRef;
+    return `
+      <div class="book-compact-box" onclick="event.stopPropagation()">
+        <div class="book-compact-top">
+          <span style="font-size:0.72rem; font-weight:800; color:var(--text-main); white-space:nowrap;">
+            ✝️ ${this.esc(ref.shortRef)} · ${this.esc(ref.bookName)}
+          </span>
+          <div class="book-progress-track" style="height:6px;">
+            <div class="book-progress-fill" style="width:${Math.min(100, prog.pct)}%;"></div>
+          </div>
+          <span style="font-size:0.7rem; color:var(--text-muted); white-space:nowrap; font-weight:700;">
+            ${prog.isFinished ? '✅ 100% NT' : `${prog.pct}% NT (${prog.completedCount}/${prog.totalChapters})`}
+          </span>
+          <button type="button" class="btn" style="padding:1px 7px; font-size:0.7rem; flex-shrink:0;" onclick="App.openBibleReaderFromCard()" title="Otwórz czytnik Biblii">📖</button>
+        </div>
+        <div class="book-compact-form">
+          <button type="button" class="btn" style="padding:3px 10px; font-size:0.72rem; font-weight:700;" onclick="App.openBibleReaderFromCard()">📖 Czytaj fragment (~5 min)</button>
+          <a href="${this.esc(ref.deonUrl)}" target="_blank" rel="noopener noreferrer" class="btn" style="padding:3px 9px; font-size:0.7rem; text-decoration:none;" title="Otwórz ten rozdział na biblia.deon.pl">↗ deon.pl</a>
+          <button type="button" class="btn btn-primary" style="padding:3px 10px; font-size:0.72rem; margin-left:auto;" onclick="App.nextBiblePassage('${taskId}')" title="Zapisz jako przeczytane, przesuń na kolejny rozdział i odhacz przypomnienie">✓ Przeczytane & następny</button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderBible() {
+    const root = document.getElementById('bibleModuleRoot');
+    if (!root) return;
+
+    const bic = Store.state.bibleConfig || { enabled: true, activeDays: [0, 1, 2, 3, 4, 5, 6], q: 2, roleId: 'r2', translation: 'UBG18' };
+    const actDays = Array.isArray(bic.activeDays) ? bic.activeDays : [0, 1, 2, 3, 4, 5, 6];
+    const dowShort = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
+    const isOnMatrix = (Store.state.tasks || []).some(t => t && t.isBibleTask);
+    const prog = this.getBibleProgress();
+    const tr = bic.translation || 'UBG18';
+    const viewPrev = this._bibleViewingPrev && prog.prevRef;
+    const activeRef = viewPrev ? prog.prevRef : prog.currentRef;
+    const cacheKey = `${tr}:${activeRef.index}`;
+    const verses = Array.isArray(this._bibleCache[cacheKey]) ? this._bibleCache[cacheKey] : null;
+    const trLabels = {
+      UBG18: 'Uwspółcześniona Biblia Gdańska (2018)',
+      BW: 'Biblia Warszawska (1975)',
+      BG: 'Biblia Gdańska (1881)'
+    };
+
+    root.innerHTML = `
+      <!-- 1. NAGŁÓWEK I POSTĘP NOWEGO TESTAMENTU -->
+      <div class="section-box" style="margin-bottom:16px;">
+        <div class="section-head">
+          <div>
+            <h2>✝️ Biblia — Nowy Testament</h2>
+            <p style="font-size:0.8rem; color:var(--text-muted);">
+              Księga po księdze, rozdział po rozdziale (~5 min czytania dziennie). Pamięta wyłącznie bieżący i poprzedni fragment — zero zaśmiecania bazy.
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${!isOnMatrix && bic.enabled !== false ? `<button type="button" class="btn" style="padding:5px 11px; font-size:0.75rem;" onclick="App.spawnBibleTaskNow()">+ Wrzuć na Matrycę</button>` : ''}
+            <span class="book-weekly-pill ${prog.isFinished ? 'done' : ''}" style="font-size:0.78rem; padding:4px 11px;">
+              ${prog.isFinished ? '✅' : '📖'} Nowy Testament: <strong>${prog.pct}%</strong> (${prog.completedCount}/${prog.totalChapters})
+            </span>
+          </div>
+        </div>
+
+        <div class="book-compact-top" style="margin-bottom:12px;">
+          <span style="font-size:0.8rem; font-weight:800; white-space:nowrap;">${this.esc(prog.currentRef.shortRef)} · ${this.esc(prog.currentRef.bookName)}</span>
+          <div class="book-progress-track" style="height:8px;">
+            <div class="book-progress-fill" style="width:${Math.min(100, prog.pct)}%;"></div>
+          </div>
+          <span style="font-size:0.76rem; color:var(--text-muted); font-weight:700; white-space:nowrap;">${prog.pct}%</span>
+        </div>
+
+        <!-- Pasek nawigacji fragmentu -->
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${prog.prevRef ? `
+              <button type="button" class="btn" style="padding:6px 12px; font-size:0.78rem;" onclick="App.toggleBibleViewPrev()">
+                ${viewPrev ? `← Wróć do bieżącego (${this.esc(prog.currentRef.shortRef)})` : `← Poprzedni (${this.esc(prog.prevRef.shortRef)})`}
+              </button>
+              ${viewPrev ? `<button type="button" class="btn" style="padding:6px 10px; font-size:0.75rem;" onclick="App.restorePrevBibleAsCurrent()" title="Cofnij postęp do tego rozdziału">↺ Ustaw jako bieżący</button>` : ''}
+            ` : `
+              <button type="button" class="btn" style="padding:6px 12px; font-size:0.78rem;" disabled>← Poprzedni (brak)</button>
+            `}
+            <button type="button" class="btn btn-primary" style="padding:6px 14px; font-size:0.78rem;" onclick="App.nextBiblePassage(${isOnMatrix ? `'${(Store.state.tasks.find(t => t && t.isBibleTask) || {}).id || ''}'` : 'null'})">
+              ${prog.currentIndex >= prog.totalChapters - 1 ? '✅ Zakończ Nowy Testament' : 'Następny fragment →'}
+            </button>
+          </div>
+          <a href="${this.esc(activeRef.deonUrl)}" target="_blank" rel="noopener noreferrer" class="btn" style="padding:6px 12px; font-size:0.76rem; text-decoration:none;">
+            ↗ Otwórz na biblia.deon.pl
+          </a>
+        </div>
+      </div>
+
+      <!-- 2. WBUDOWANY CZYTNIK TEKSTU -->
+      <div class="bible-reader-card">
+        <div class="bible-reader-head">
+          <div>
+            <div style="font-size:1.05rem; font-weight:800; color:var(--text-main);">
+              ${viewPrev ? '⏮ Poprzedni fragment: ' : '📖 '}${this.esc(activeRef.label)}
+            </div>
+            <div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">
+              ${this.esc(trLabels[tr] || tr)} · rozdział ${activeRef.chapter} z ${activeRef.bookChapters}
+            </div>
+          </div>
+          <button type="button" class="btn" style="padding:4px 10px; font-size:0.73rem;" onclick="App.loadCurrentBiblePassage()">↻ Odśwież tekst</button>
+        </div>
+
+        ${this._bibleLoading ? `
+          <div style="padding:28px 12px; text-align:center; color:var(--text-muted); font-size:0.86rem;">
+            Pobieranie rozdziału ${this.esc(activeRef.shortRef)}…
+          </div>
+        ` : (this._bibleError ? `
+          <div style="padding:20px 14px; background:var(--surface-alt); border:1px dashed var(--border); border-radius:var(--radius-sm); text-align:center;">
+            <div style="font-size:0.84rem; color:var(--text-muted); margin-bottom:10px;">${this.esc(this._bibleError)}</div>
+            <a href="${this.esc(activeRef.deonUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-decoration:none; font-size:0.78rem;">↗ Czytaj ${this.esc(activeRef.shortRef)} na biblia.deon.pl</a>
+          </div>
+        ` : (verses ? `
+          <div class="bible-verses">
+            ${verses.map(v => `<p class="bible-verse"><span class="bible-verse-num">${v.verse}</span>${this.esc(v.text)}</p>`).join('')}
+          </div>
+        ` : `
+          <div style="padding:24px 12px; text-align:center;">
+            <button type="button" class="btn btn-primary" onclick="App.loadCurrentBiblePassage()">📖 Załaduj ${this.esc(activeRef.shortRef)}</button>
+          </div>
+        `))}
+      </div>
+
+      <!-- 3. SPERSONALIZOWANE PRZYPOMNIENIE NA MATRYCY (STYL MODUŁU KSIĄŻKI) -->
+      <div class="section-box">
+        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 14px; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md);">
+          <button type="button" class="btn ${bic.enabled !== false ? 'btn-primary' : ''}" style="padding:5px 11px; font-size:0.74rem;" onclick="App.toggleBibleReminderEnabled()">
+            ${bic.enabled !== false ? '🔔 Przypomnienie na Matrycy WŁ.' : '🔕 Przypomnienie wyłączone'}
+          </button>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:0.74rem; font-weight:700; color:var(--text-muted);">Dni:</span>
+            <div class="week-dots">
+              ${dowShort.map((lbl, idx) => `
+                <button type="button" class="dot-btn ${actDays.includes(idx) ? 'done' : ''}" onclick="App.toggleBibleWeekday(${idx})">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:700;" onchange="App.setBibleQ(this.value)">
+              <option value="1" ${(bic.q || 2) === 1 ? 'selected' : ''}>🔥 Q1</option>
+              <option value="2" ${(bic.q || 2) === 2 ? 'selected' : ''}>💎 Q2</option>
+              <option value="3" ${(bic.q || 2) === 3 ? 'selected' : ''}>⚡ Q3</option>
+              <option value="4" ${(bic.q || 2) === 4 ? 'selected' : ''}>🗑️ Q4</option>
+            </select>
+            <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:600;" onchange="App.setBibleRole(this.value)">
+              ${Store.state.roles.map(r => `<option value="${r.id}" ${bic.roleId === r.id ? 'selected' : ''}>${r.emoji} ${this.esc(r.name)}</option>`).join('')}
+            </select>
+            <select class="input-clean" style="width:auto; padding:4px 8px; font-size:0.74rem; font-weight:600;" onchange="App.setBibleTranslation(this.value)" title="Przekład Biblii">
+              <option value="UBG18" ${tr === 'UBG18' ? 'selected' : ''}>UBG 2018</option>
+              <option value="BW" ${tr === 'BW' ? 'selected' : ''}>Warszawska</option>
+              <option value="BG" ${tr === 'BG' ? 'selected' : ''}>Gdańska</option>
+            </select>
+          </div>
+        </div>
       </div>
     `;
   },
@@ -9359,6 +9942,7 @@ const App = {
     runSafe('workCalendar', () => this.renderWorkCalendar());
     runSafe('meals', () => this.renderMeals());
     runSafe('books', () => this.renderBooks());
+    runSafe('bible', () => this.renderBible());
     runSafe('people', () => this.renderPeople());
     runSafe('saw', () => this.renderSaw());
     runSafe('goals', () => this.renderGoals());

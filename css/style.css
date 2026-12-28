@@ -3314,3 +3314,59 @@ button { cursor: pointer; }
   }
 }
 
+/* ---- MODUŁ: BIBLIA (✝️ — CZYTNIK NOWEGO TESTAMENTU) ---- */
+.bible-reader-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 20px 22px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.bible-reader-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bible-verses {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.98rem;
+  line-height: 1.7;
+  color: var(--text-main);
+  max-width: 76ch;
+}
+
+.bible-verse {
+  margin: 0;
+}
+
+.bible-verse-num {
+  display: inline-block;
+  min-width: 22px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--accent);
+  vertical-align: super;
+  margin-right: 4px;
+  user-select: none;
+}
+
+@media (max-width: 768px) {
+  .bible-reader-card {
+    padding: 15px 14px;
+  }
+  .bible-verses {
+    font-size: 0.95rem;
+    line-height: 1.65;
+  }
+}
+
