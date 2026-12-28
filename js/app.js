@@ -1192,10 +1192,14 @@ const App = {
     this.renderAll();
   },
 
-  doneTask(id) {
+  doneTask(id, overrideNow = null) {
     const idx = Store.state.tasks.findIndex(x => x.id === id);
     if (idx < 0) return;
-    const today = this.today();
+    const isDateOverride = (overrideNow instanceof Date && !isNaN(overrideNow.getTime()));
+    const today = isDateOverride ? this.today(overrideNow) : this.today();
+    const nowHHMM = (typeof overrideNow === 'string' && this.normalizeSawStartTime(overrideNow))
+      ? this.normalizeSawStartTime(overrideNow)
+      : this.getNowTimeHHMM(isDateOverride ? overrideNow : new Date());
 
     const [t] = Store.state.tasks.splice(idx, 1);
     const doneTs = Math.max(Date.now(), (t.updatedAt || t.createdAt || 0) + 1);
@@ -1228,12 +1232,27 @@ const App = {
         if (!Array.isArray(sawItem.doneDays)) sawItem.doneDays = [];
         if (!Array.isArray(sawItem.spawnedDates)) sawItem.spawnedDates = [];
         const targetDay = t.sawDate || today;
+        const startTime = this.normalizeSawStartTime(sawItem.startTime);
+        // Jeśli nadrabiamy wczorajszy nawyk z timerem godziny PRZED dzisiejszą godziną startu (np. Dziennik o 10:00 < 20:00),
+        // nie oznaczaj dzisiejszego dnia jako już wykonanego — o 20:00 dzisiejszy musi się normalnie pojawić.
+        const isCatchUpBeforeTodayStart = Boolean(targetDay < today && startTime && this.isTimeBeforeStart(nowHHMM, startTime));
         if (!sawItem.doneDays.includes(targetDay)) sawItem.doneDays.push(targetDay);
         if (!sawItem.spawnedDates.includes(targetDay)) sawItem.spawnedDates.push(targetDay);
-        if (!sawItem.doneDays.includes(today)) sawItem.doneDays.push(today);
-        if (!sawItem.spawnedDates.includes(today)) sawItem.spawnedDates.push(today);
+        if (startTime) {
+          const tKey = `${targetDay}@${startTime}`;
+          if (!sawItem.spawnedDates.includes(tKey)) sawItem.spawnedDates.push(tKey);
+        }
+        if (!isCatchUpBeforeTodayStart) {
+          if (!sawItem.doneDays.includes(today)) sawItem.doneDays.push(today);
+          if (!sawItem.spawnedDates.includes(today)) sawItem.spawnedDates.push(today);
+          if (startTime) {
+            const todayKey = `${today}@${startTime}`;
+            if (!sawItem.spawnedDates.includes(todayKey)) sawItem.spawnedDates.push(todayKey);
+          }
+        }
         if (targetDay < today) {
-          const skippedDates = this.getSawOccurrencesInRange(sawItem, targetDay, today);
+          const endRange = isCatchUpBeforeTodayStart ? D.addDays(today, -1) : today;
+          const skippedDates = this.getSawOccurrencesInRange(sawItem, targetDay, endRange);
           skippedDates.forEach(dStr => {
             if (!sawItem.spawnedDates.includes(dStr)) sawItem.spawnedDates.push(dStr);
           });
@@ -1361,7 +1380,18 @@ const App = {
       createdAt: Date.now()
     });
     this.save();
-    this.renderAll();
+    if (overrideNow !== null) {
+      this.processDueReminders(overrideNow);
+      const prevGuard = this._processingReminders;
+      this._processingReminders = true;
+      try {
+        this.renderAll();
+      } finally {
+        this._processingReminders = prevGuard;
+      }
+    } else {
+      this.renderAll();
+    }
   },
 
   addMonthsISO(isoDate, monthsToAdd) {

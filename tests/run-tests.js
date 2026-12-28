@@ -1186,6 +1186,44 @@ test('Ostrzenie Piły: opcjonalny timer godziny (np. 20:00), edycja w locie i St
   // 6. Store.sig zachowuje idempotentność po merge
   const mergedSelf = ctx.Store.merge(ctx.Store.state, ctx.Store.state);
   assert.strictEqual(ctx.Store.sig(ctx.Store.state), ctx.Store.sig(mergedSelf));
+
+  // 7. Regresja v24.4: nadrobienie WCZORAJSZEGO zadania z timerem 20:00 rano (10:00) nie może zablokować dzisiejszego o 20:00
+  const yesterday = ctx.D.addDays(today, -1);
+  const catchUpSaw = {
+    id: 'saw_catchup_20',
+    title: 'Dziennik wieczorny',
+    roleId: 'r2',
+    q: 2,
+    freq: 'weekdays',
+    activeDays: [0, 1, 2, 3, 4, 5, 6],
+    startDate: yesterday,
+    startTime: '20:00',
+    doneDays: [],
+    dismissedDays: [],
+    spawnedDates: [`${yesterday}@20:00`],
+    createdAt: 200
+  };
+  ctx.Store.state.saw.push(catchUpSaw);
+  const oldTaskId = `t_saw_saw_catchup_20_${yesterday}_2000`;
+  ctx.Store.state.tasks.push({
+    id: oldTaskId,
+    title: 'Dziennik wieczorny',
+    roleId: 'r2',
+    q: 2,
+    scheduledDate: yesterday,
+    sawId: 'saw_catchup_20',
+    sawDate: yesterday,
+    sawStartTime: '20:00',
+    createdAt: 201
+  });
+  ctx.App.doneTask(oldTaskId, '10:00');
+  assert.ok(catchUpSaw.doneDays.includes(yesterday), 'Wczorajszy dzień powinien zostać oznaczony jako wykonany');
+  assert.strictEqual(catchUpSaw.doneDays.includes(today), false, 'Dzisiejszy dzień NIE może być zablokowany po odklikaniu wczorajszego o 10:00');
+  assert.strictEqual(catchUpSaw.spawnedDates.includes(today), false, 'Dzisiejszy dzień NIE może być w spawnedDates po odklikaniu wczorajszego o 10:00');
+  ctx.App.processDueReminders('19:59');
+  assert.strictEqual(ctx.Store.state.tasks.some(t => t.sawId === 'saw_catchup_20'), false, 'Przed 20:00 dzisiejszy Dziennik nie powinien się pojawić');
+  ctx.App.processDueReminders('20:00');
+  assert.ok(ctx.Store.state.tasks.some(t => t.sawId === 'saw_catchup_20' && t.sawDate === today && t.sawStartTime === '20:00'), 'O 20:00 dzisiejszy Dziennik musi się punktualnie pojawić');
 });
 
 // 27. Usunięcie zakładki Dziennik (v23.6): brak widoku/menu, brak przypomnienia o 20:00 i czyszczenie starych isJournalTask
