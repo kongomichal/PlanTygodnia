@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=23.9">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=23.9">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=23.9">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=23.9">
-  <link rel="manifest" href="manifest.webmanifest?v=23.9">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=24.0">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=24.0">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=24.0">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=24.0">
+  <link rel="manifest" href="manifest.webmanifest?v=24.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=23.9">
+  <link rel="stylesheet" href="css/style.css?v=24.0">
 
   <script>
     (function () {
-      const APP_VERSION = '23.9';
+      const APP_VERSION = '24.0';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=23.9" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=24.0" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -417,10 +417,14 @@
           </form>
         </div>
 
-        <!-- Główna Matryca 2×2: Q1, Q2, Q3 + Szybki Notatnik w miejscu Q4 (na telefonie Notatnik na samej górze dzięki CSS order: -1) -->
-        <div class="matrix-2x2 matrix-home-layout" id="matrixHomeLayout" style="margin-bottom:24px;">
-          <div class="matrix-quads-slot" id="matrixGrid"></div>
-          <div class="quick-notepad-card quad-card quad-notepad" id="quickPadCard">
+        <!-- Główny układ: po lewej jedna lista zadań (Q1 → Q3 → Q2), po prawej kafelek dnia jutrzejszego -->
+        <div class="matrix-home-split" id="matrixHomeLayout" style="margin-bottom:18px;">
+          <div class="matrix-unified-col" id="matrixGrid"></div>
+          <div class="matrix-tomorrow-col" id="tomorrowDaySlot"></div>
+        </div>
+
+        <!-- Szybki Notatnik przeniesiony pod listę zadań -->
+        <div class="quick-notepad-card quad-card quad-notepad" id="quickPadCard" style="margin-bottom:24px;">
             <div class="quick-notepad-head">
               <div class="quick-notepad-title-wrap">
                 <span class="quick-notepad-title">📝 Szybki Notatnik</span>
@@ -456,16 +460,15 @@
               onkeyup="App.updateQuickPadToolbarState()"
               onmouseup="App.updateQuickPadToolbarState()"
               onpaste="App.onQuickPadPaste(event)"></div>
-          </div>
         </div>
 
-        <!-- Przesuwający się widok tygodniowy (co mam zrobić każdego kolejnego dnia — automatycznie przesuwa się o miniony dzień) -->
+        <!-- Przesuwający się widok tygodniowy (od pojutrza — jutro wyświetla się obok listy zadań) -->
         <div class="section-box" id="rollingWeekSection" style="margin-bottom:24px;">
           <div class="section-head">
             <div>
               <h2>🗓️ Kalendarz tygodniowy — najbliższe dni</h2>
               <p style="font-size:0.78rem; color:var(--text-muted);">
-                Wyświetla wyłącznie zadania wprowadzone do Kalendarza. Widok przesuwa się automatycznie z każdym kolejnym dniem.
+                Pokazuje dni od pojutrza (dzień jutrzejszy jest obok dzisiejszej listy zadań). Widok przesuwa się automatycznie z każdym dniem.
               </p>
             </div>
             <div style="display:flex; align-items:center; gap:6px;">
@@ -802,14 +805,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=23.9"></script>
+  <script src="js/firebase-config.js?v=24.0"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=23.9"></script>
-  <script src="js/seed.js?v=23.9"></script>
-  <script src="js/sync.js?v=23.9"></script>
-  <script src="js/store.js?v=23.9"></script>
-  <script src="js/app.js?v=23.9"></script>
+  <script src="js/utils.js?v=24.0"></script>
+  <script src="js/seed.js?v=24.0"></script>
+  <script src="js/sync.js?v=24.0"></script>
+  <script src="js/store.js?v=24.0"></script>
+  <script src="js/app.js?v=24.0"></script>
 
   <script>
     window.handleAuthAction = async function (type) {

@@ -2258,19 +2258,19 @@ const App = {
     this.openCalendarModal(dateStr);
   },
 
-  /* ---- ZAKŁADKA 2: MATRYCA EISENHOWERA ---- */
+  /* ---- ZAKŁADKA 2: JEDNA LISTA ZADAŃ (Q1 → Q3 → Q2) ---- */
   renderMatrix() {
     const meta = [
-      { q: 1, title: '🔥 Ćwiartka I: Pilne i Ważne', sub: 'Zrób od razu: kryzysy, pożary, nieprzekraczalne terminy na dziś' },
-      { q: 2, title: '💎 Ćwiartka II: Niepilne, ale Ważne', sub: 'Najważniejsze Głazy: rozwój, studia, zdrowie, planowanie, cele ról' },
-      { q: 3, title: '⚡ Ćwiartka III: Pilne, ale Nieważne', sub: 'Bieżączka i konserwacja: maile, pranie, czyszczenie, drobne porządki' }
+      { q: 1, title: '🔥 Ćwiartka I: Pilne i Ważne', cls: 'q1' },
+      { q: 3, title: '⚡ Ćwiartka III: Pilne, Nieważne', cls: 'q3' },
+      { q: 2, title: '💎 Ćwiartka II: Niepilne, Ważne', cls: 'q2' }
     ];
     const today = this.today();
     const tasks = Store.state.tasks.filter(t => (t.year || Store.state.year) === Store.state.year);
 
     const gridEl = document.getElementById('matrixGrid');
     if (!gridEl) return;
-    gridEl.innerHTML = meta.map(m => {
+    const sectionsHtml = meta.map(m => {
       const list = tasks
         .filter(t => {
           const rawQ = Number(t.q) || 2;
@@ -2284,24 +2284,18 @@ const App = {
           return (a.createdAt || 0) - (b.createdAt || 0);
         });
       return `
-        <div class="quad-card q${m.q}">
-          <div>
-            <h3 style="font-size:0.95rem; font-weight:800;">${m.title} (${list.length})</h3>
-            <p style="font-size:0.76rem; color:var(--text-muted);">${m.sub}</p>
+        <div class="unified-q-section ${m.cls}">
+          <div class="unified-q-divider ${m.cls}">
+            <span class="unified-q-label">${m.title}</span>
+            <span class="unified-q-count">${list.length}</span>
           </div>
-          <div class="task-list" style="flex:1;">
-            ${list.length ? list.map(t => this.renderTaskCardHtml(t, today, true)).join('') : `<div style="color:var(--text-dim); font-size:0.8rem; margin:auto 0; text-align:center;">Brak zadań w tej ćwiartce</div>`}
+          <div class="task-list">
+            ${list.length ? list.map(t => this.renderTaskCardHtml(t, today, true)).join('') : `<div class="unified-q-empty">Brak zadań w tej ćwiartce</div>`}
           </div>
-          <form class="quick-add-row" onsubmit="event.preventDefault(); App.addTaskFromMatrix(${m.q}, this);" style="padding-top:10px; border-top:1px solid var(--border);">
-            <input type="text" name="title" class="input-clean" placeholder="+ Dodaj zadanie do Q${m.q}..." required style="flex:1;">
-            <select name="roleId" class="input-clean" style="width:auto; max-width:170px; font-weight:600; cursor:pointer;" title="Wybierz rodzaj (Ciało, Umysł, Relacje, Praca & Finanse)">
-              ${Store.state.roles.map(r => `<option value="${r.id}">${r.emoji} ${this.esc(r.name)}</option>`).join('')}
-            </select>
-            <button type="submit" class="btn btn-primary">+</button>
-          </form>
         </div>
       `;
     }).join('');
+    gridEl.innerHTML = `<div class="unified-tasks-card">${sectionsHtml}</div>`;
   },
 
   addTaskFromMatrix(q, form) {
@@ -7612,8 +7606,77 @@ const App = {
       .filter(Boolean);
   },
 
+  renderRollingDayCardHtml(dStr, { isToday = false, isTomorrow = false } = {}) {
+    const dayNamesFull = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
+    const dowIdx = D.dow(dStr);
+    const dayName = dayNamesFull[dowIdx];
+    const shortDate = D.short(dStr);
+
+    // Wyłącznie zadania / przypomnienia wprowadzone do Kalendarza na dany dzień
+    const dayCalendarRems = (Store.state.reminders || [])
+      .filter(r => r && !r.done && r.date === dStr)
+      .sort((a, b) => {
+        const qa = Number(a.q) || 2;
+        const qb = Number(b.q) || 2;
+        if (qa !== qb) return qa - qb;
+        return (a.createdAt || 0) - (b.createdAt || 0);
+      });
+
+    const itemCount = dayCalendarRems.length;
+
+    let itemsHtml = dayCalendarRems.map(r => {
+      const role = Store.state.roles.find(rl => rl.id === r.roleId);
+      const linkedTask = isToday
+        ? (Store.state.tasks || []).find(t =>
+            t.id === r.activatedTaskId ||
+            t.remId === r.id ||
+            t.id === (`t_cal_${r.id}_${r.date}`) ||
+            t.id === (`t_cal_${r.id}`)
+          )
+        : null;
+      return `
+        <div class="rolling-item" style="cursor:pointer; border-left:3px solid ${role ? role.color : 'var(--accent)'};" onclick="App.openCalendarModal('${dStr}')" title="Kliknij, aby edytować w Kalendarzu">
+          <div style="display:flex; align-items:flex-start; gap:6px; min-width:0; flex:1;">
+            ${linkedTask ? `<button type="button" class="check-circle" style="width:18px; height:18px; font-size:0.65rem; margin-top:1px; flex-shrink:0;" onclick="event.stopPropagation(); App.doneTask('${linkedTask.id}')" title="Odhacz jako wykonane">✓</button>` : ''}
+            <div style="min-width:0; flex:1;">
+              <div style="font-weight:700; word-break:break-word;">
+                ${linkedTask ? '' : '📅 '}${role ? role.emoji + ' ' : ''}${this.esc(r.title)}
+              </div>
+              ${r.note ? `<div style="font-size:0.67rem; color:var(--text-muted); margin-top:2px; white-space:pre-wrap;">${this.esc(r.note)}</div>` : ''}
+            </div>
+          </div>
+          <span class="q-tag q${r.q || 2}" style="font-size:0.62rem; padding:1px 5px; flex-shrink:0;">Q${r.q || 2}</span>
+        </div>
+      `;
+    }).join('');
+
+    if (!itemsHtml) {
+      itemsHtml = `<div style="font-size:0.75rem; color:var(--text-dim); margin:auto 0; text-align:center; padding:10px 4px;">Brak zadań z kalendarza</div>`;
+    }
+
+    const html = `
+      <div class="rolling-day-card ${isToday ? 'is-today' : ''} ${isTomorrow ? 'is-tomorrow' : ''}" data-rolling-date="${dStr}">
+        <div class="rolling-day-head">
+          <div>
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <span class="rolling-day-name">${dayName}</span>
+              ${isToday ? `<span class="rolling-day-badge-today">Dziś</span>` : (isTomorrow ? `<span class="rolling-day-badge-today">Jutro</span>` : '')}
+            </div>
+            <div class="rolling-day-date">${this.esc(shortDate)} (${dStr.slice(5)})</div>
+          </div>
+          <button type="button" class="btn" style="padding:3px 8px; font-size:0.74rem; font-weight:800;" onclick="App.openCalendarModal('${dStr}')" title="Zaplanuj zadanie w kalendarzu na ${dStr}">+</button>
+        </div>
+        <div class="rolling-day-items">
+          ${itemsHtml}
+        </div>
+      </div>
+    `;
+    return { html, itemCount, dayName };
+  },
+
   renderRollingWeek(overrideTodayStr = null) {
     const gridEl = document.getElementById('rollingWeekGrid');
+    const tomorrowSlot = document.getElementById('tomorrowDaySlot');
     const horizon = Number(Store.state.horizonDays) === 7 ? 7 : 5;
 
     const btn5 = document.getElementById('horizonBtn5');
@@ -7621,85 +7684,28 @@ const App = {
     if (btn5) btn5.classList.toggle('btn-primary', horizon === 5);
     if (btn7) btn7.classList.toggle('btn-primary', horizon === 7);
 
+    const today = overrideTodayStr || this.today();
+    const tomorrowStr = D.addDays(today, 1);
+
+    // Dzień jutrzejszy wyświetla się po prawej stronie od dzisiejszej listy zadań
+    if (tomorrowSlot) {
+      const tom = this.renderRollingDayCardHtml(tomorrowStr, { isTomorrow: true });
+      tomorrowSlot.innerHTML = tom.html;
+    }
+
     if (!gridEl) return [];
     if (gridEl.style && typeof gridEl.style.setProperty === 'function') {
       gridEl.style.setProperty('--rolling-cols', String(horizon));
     }
 
-    const today = overrideTodayStr || this.today();
-    const dayNamesFull = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
     const colsSummary = [];
-
     let html = '';
-    for (let offset = 0; offset < horizon; offset++) {
-      const dStr = D.addDays(today, offset);
-      const dowIdx = D.dow(dStr);
-      const dayName = dayNamesFull[dowIdx];
-      const shortDate = D.short(dStr);
-      const isToday = offset === 0;
-      const isTomorrow = offset === 1;
-
-      // Wyłącznie zadania / przypomnienia wprowadzone do Kalendarza na dany dzień
-      const dayCalendarRems = (Store.state.reminders || [])
-        .filter(r => r && !r.done && r.date === dStr)
-        .sort((a, b) => {
-          const qa = Number(a.q) || 2;
-          const qb = Number(b.q) || 2;
-          if (qa !== qb) return qa - qb;
-          return (a.createdAt || 0) - (b.createdAt || 0);
-        });
-
-      const itemCount = dayCalendarRems.length;
-
-      let itemsHtml = dayCalendarRems.map(r => {
-        const role = Store.state.roles.find(rl => rl.id === r.roleId);
-        const linkedTask = isToday
-          ? (Store.state.tasks || []).find(t =>
-              t.id === r.activatedTaskId ||
-              t.remId === r.id ||
-              t.id === (`t_cal_${r.id}_${r.date}`) ||
-              t.id === (`t_cal_${r.id}`)
-            )
-          : null;
-        return `
-          <div class="rolling-item" style="cursor:pointer; border-left:3px solid ${role ? role.color : 'var(--accent)'};" onclick="App.openCalendarModal('${dStr}')" title="Kliknij, aby edytować w Kalendarzu">
-            <div style="display:flex; align-items:flex-start; gap:6px; min-width:0; flex:1;">
-              ${linkedTask ? `<button type="button" class="check-circle" style="width:18px; height:18px; font-size:0.65rem; margin-top:1px; flex-shrink:0;" onclick="event.stopPropagation(); App.doneTask('${linkedTask.id}')" title="Odhacz jako wykonane">✓</button>` : ''}
-              <div style="min-width:0; flex:1;">
-                <div style="font-weight:700; word-break:break-word;">
-                  ${linkedTask ? '' : '📅 '}${role ? role.emoji + ' ' : ''}${this.esc(r.title)}
-                </div>
-                ${r.note ? `<div style="font-size:0.67rem; color:var(--text-muted); margin-top:2px; white-space:pre-wrap;">${this.esc(r.note)}</div>` : ''}
-              </div>
-            </div>
-            <span class="q-tag q${r.q || 2}" style="font-size:0.62rem; padding:1px 5px; flex-shrink:0;">Q${r.q || 2}</span>
-          </div>
-        `;
-      }).join('');
-
-      if (!itemsHtml) {
-        itemsHtml = `<div style="font-size:0.75rem; color:var(--text-dim); margin:auto 0; text-align:center; padding:10px 4px;">Brak zadań z kalendarza</div>`;
-      }
-
-      colsSummary.push({ date: dStr, dayName, itemCount });
-
-      html += `
-        <div class="rolling-day-card ${isToday ? 'is-today' : ''}" data-rolling-date="${dStr}">
-          <div class="rolling-day-head">
-            <div>
-              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                <span class="rolling-day-name">${dayName}</span>
-                ${isToday ? `<span class="rolling-day-badge-today">Dziś</span>` : (isTomorrow ? `<span style="font-size:0.64rem; font-weight:800; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px;">Jutro</span>` : '')}
-              </div>
-              <div class="rolling-day-date">${this.esc(shortDate)} (${dStr.slice(5)})</div>
-            </div>
-            <button type="button" class="btn" style="padding:3px 8px; font-size:0.74rem; font-weight:800;" onclick="App.openCalendarModal('${dStr}')" title="Zaplanuj zadanie w kalendarzu na ${dStr}">+</button>
-          </div>
-          <div class="rolling-day-items">
-            ${itemsHtml}
-          </div>
-        </div>
-      `;
+    // Kalendarz tygodniowy zaczyna się od pojutrza (today + 2)
+    for (let i = 0; i < horizon; i++) {
+      const dStr = D.addDays(today, 2 + i);
+      const res = this.renderRollingDayCardHtml(dStr, { isToday: false, isTomorrow: false });
+      colsSummary.push({ date: dStr, dayName: res.dayName, itemCount: res.itemCount });
+      html += res.html;
     }
 
     gridEl.innerHTML = html;
