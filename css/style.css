@@ -1230,7 +1230,7 @@ button { cursor: pointer; }
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 680px) {
+@media (max-width: 768px) {
   .matrix-home-split {
     grid-template-columns: 1fr;
   }
@@ -3456,6 +3456,80 @@ button { cursor: pointer; }
   .bible-verses {
     font-size: 0.95rem;
     line-height: 1.65;
+  }
+}
+
+/* ---- DOPRACOWANIE WIDOKU MOBILNEGO EKRANU GŁÓWNEGO (v24.2) ---- */
+@media (max-width: 768px) {
+  .matrix-home-split {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-bottom: 14px !important;
+  }
+  .unified-tasks-card {
+    padding: 12px 11px;
+    gap: 12px;
+    border-radius: var(--radius-md);
+  }
+  .unified-q-divider {
+    padding-bottom: 4px;
+    margin-bottom: 6px;
+  }
+  .unified-q-label {
+    font-size: 0.76rem;
+  }
+  .unified-q-empty {
+    font-size: 0.74rem;
+    padding: 2px 2px;
+  }
+  .rolling-day-card {
+    min-height: 0;
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .rolling-item {
+    padding: 8px 10px;
+    font-size: 0.84rem;
+  }
+  .rolling-week-grid {
+    gap: 8px;
+  }
+  .book-compact-box {
+    padding: 8px 9px;
+    gap: 6px;
+  }
+  .book-compact-top {
+    flex-wrap: wrap;
+    gap: 5px 8px;
+  }
+  .book-compact-top .book-progress-track {
+    flex: 1 1 100%;
+    order: 3;
+  }
+  .book-compact-form {
+    gap: 6px;
+  }
+  .book-compact-form .btn {
+    min-height: 30px;
+  }
+  .book-weekly-pill {
+    font-size: 0.7rem;
+  }
+  .spotlight-controls-row {
+    gap: 6px;
+  }
+  .spotlight-seg {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .spotlight-seg::-webkit-scrollbar {
+    display: none;
+  }
+  #quickPadCard {
+    margin-bottom: 16px !important;
   }
 }
 

@@ -1880,6 +1880,11 @@ function createDevice(mockDb) {
 
     assert.ok(/\.matrix-home-split\s*\{[^}]*minmax\(0,\s*3fr\)\s+minmax\(195px,\s*1fr\)\s+minmax\(195px,\s*1fr\)/s.test(css), 'CSS musi ustawiać układ 3fr : 1fr : 1fr (60/20/20) na .matrix-home-split');
     assert.ok(!/\.quad-card\.quad-notepad\s*\{[^}]*order:\s*-1/s.test(css), 'Notatnik nie może mieć już mobilnego order: -1');
+    const mobBlockStart = css.lastIndexOf('@media (max-width: 768px)');
+    const mobBlock = css.slice(mobBlockStart);
+    assert.ok(mobBlock.includes('.matrix-home-split') && /grid-template-columns:\s*1fr/.test(mobBlock), 'Mobilny CSS musi ustawiać 1 kolumnę dla .matrix-home-split');
+    assert.ok(mobBlock.includes('.unified-tasks-card'), 'Mobilny CSS musi zawierać kompaktowe style .unified-tasks-card');
+    assert.ok(mobBlock.includes('.book-compact-top') && /flex-wrap:\s*wrap/.test(mobBlock), 'Mobilny CSS musi zawijać pasek .book-compact-top');
 
     const ctx = createSandbox();
     const st = ctx.Store.normalizeState(ctx.Seed.build());
