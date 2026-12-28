@@ -7606,7 +7606,7 @@ const App = {
       .filter(Boolean);
   },
 
-  renderRollingDayCardHtml(dStr, { isToday = false, isTomorrow = false } = {}) {
+  renderRollingDayCardHtml(dStr, { isToday = false, isTomorrow = false, isDayAfter = false } = {}) {
     const dayNamesFull = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
     const dowIdx = D.dow(dStr);
     const dayName = dayNamesFull[dowIdx];
@@ -7660,7 +7660,7 @@ const App = {
           <div>
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               <span class="rolling-day-name">${dayName}</span>
-              ${isToday ? `<span class="rolling-day-badge-today">Dziś</span>` : (isTomorrow ? `<span class="rolling-day-badge-today">Jutro</span>` : '')}
+              ${isToday ? `<span class="rolling-day-badge-today">Dziś</span>` : (isTomorrow ? `<span class="rolling-day-badge-today">Jutro</span>` : (isDayAfter ? `<span style="font-size:0.64rem; font-weight:800; color:var(--accent); background:var(--accent-light); padding:1px 6px; border-radius:999px;">Pojutrze</span>` : ''))}
             </div>
             <div class="rolling-day-date">${this.esc(shortDate)} (${dStr.slice(5)})</div>
           </div>
@@ -7677,6 +7677,7 @@ const App = {
   renderRollingWeek(overrideTodayStr = null) {
     const gridEl = document.getElementById('rollingWeekGrid');
     const tomorrowSlot = document.getElementById('tomorrowDaySlot');
+    const dayAfterSlot = document.getElementById('dayAfterTomorrowSlot');
     const horizon = Number(Store.state.horizonDays) === 7 ? 7 : 5;
 
     const btn5 = document.getElementById('horizonBtn5');
@@ -7686,11 +7687,14 @@ const App = {
 
     const today = overrideTodayStr || this.today();
     const tomorrowStr = D.addDays(today, 1);
+    const dayAfterStr = D.addDays(today, 2);
 
-    // Dzień jutrzejszy wyświetla się po prawej stronie od dzisiejszej listy zadań
+    // Jutro i Pojutrze wyświetlają się po prawej stronie od dzisiejszej listy zadań (60/20/20)
     if (tomorrowSlot) {
-      const tom = this.renderRollingDayCardHtml(tomorrowStr, { isTomorrow: true });
-      tomorrowSlot.innerHTML = tom.html;
+      tomorrowSlot.innerHTML = this.renderRollingDayCardHtml(tomorrowStr, { isTomorrow: true }).html;
+    }
+    if (dayAfterSlot) {
+      dayAfterSlot.innerHTML = this.renderRollingDayCardHtml(dayAfterStr, { isDayAfter: true }).html;
     }
 
     if (!gridEl) return [];
@@ -7700,9 +7704,9 @@ const App = {
 
     const colsSummary = [];
     let html = '';
-    // Kalendarz tygodniowy zaczyna się od pojutrza (today + 2)
+    // Kalendarz tygodniowy zaczyna się od today + 3
     for (let i = 0; i < horizon; i++) {
-      const dStr = D.addDays(today, 2 + i);
+      const dStr = D.addDays(today, 3 + i);
       const res = this.renderRollingDayCardHtml(dStr, { isToday: false, isTomorrow: false });
       colsSummary.push({ date: dStr, dayName: res.dayName, itemCount: res.itemCount });
       html += res.html;

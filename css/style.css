@@ -1147,7 +1147,7 @@ button { cursor: pointer; }
 }
 .matrix-home-split {
   display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(210px, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(195px, 1fr) minmax(195px, 1fr);
   gap: 14px;
   align-items: stretch;
 }
@@ -1222,7 +1222,15 @@ button { cursor: pointer; }
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
-@media (max-width: 900px) {
+@media (max-width: 1050px) {
+  .matrix-home-split {
+    grid-template-columns: 1fr 1fr;
+  }
+  .matrix-unified-col {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 680px) {
   .matrix-home-split {
     grid-template-columns: 1fr;
   }

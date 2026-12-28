@@ -96,6 +96,7 @@ function createSandbox() {
           id === 'goalsTableContainer' ||
           id === 'rollingWeekGrid' ||
           id === 'tomorrowDaySlot' ||
+          id === 'dayAfterTomorrowSlot' ||
           id === 'rollingWorkWeekGrid' ||
           id === 'workCalGrid' ||
           id === 'moreToolsPopover' ||
@@ -424,25 +425,27 @@ test('Przesuwany widok tygodniowy pod Matrycą przesuwa okno dni po każdym mini
   ctx.Store.state = st;
   ctx.Store.rebaseline();
 
-  // Poniedziałek 2026-11-30 -> jutro (Wtorek 2026-12-01) po prawej, kalendarz od Środy 2026-12-02 (5 dni: Śr..Nd)
+  // Poniedziałek 2026-11-30 -> Jutro (Wtorek 2026-12-01) i Pojutrze (Środa 2026-12-02) po prawej, kalendarz od Czwartku 2026-12-03 (5 dni: Cz..Pn)
   const monCols = ctx.App.renderRollingWeek('2026-11-30');
   assert.strictEqual(monCols.length, 5);
-  assert.strictEqual(monCols[0].date, '2026-12-02');
-  assert.strictEqual(monCols[4].date, '2026-12-06');
+  assert.strictEqual(monCols[0].date, '2026-12-03');
+  assert.strictEqual(monCols[4].date, '2026-12-07');
   assert.ok(ctx._elements.get('tomorrowDaySlot').innerHTML.includes('data-rolling-date="2026-12-01"'), 'W slocie jutra powinien być Wtorek 2026-12-01');
+  assert.ok(ctx._elements.get('dayAfterTomorrowSlot').innerHTML.includes('data-rolling-date="2026-12-02"'), 'W slocie pojutrza powinna być Środa 2026-12-02');
 
-  // Poniedziałek minął -> Wtorek 2026-12-01 jest dziś, Środa 2026-12-02 jutro po prawej, kalendarz od Czwartku 2026-12-03 do Poniedziałku 2026-12-07
+  // Poniedziałek minął -> Wtorek 2026-12-01 dziś, Środa jutro, Czwartek pojutrze, kalendarz od Piątku 2026-12-04 do Wtorku 2026-12-08
   const tueCols = ctx.App.renderRollingWeek('2026-12-01');
   assert.strictEqual(tueCols.length, 5);
-  assert.strictEqual(tueCols[0].date, '2026-12-03');
-  assert.strictEqual(tueCols[4].date, '2026-12-07');
+  assert.strictEqual(tueCols[0].date, '2026-12-04');
+  assert.strictEqual(tueCols[4].date, '2026-12-08');
   assert.ok(ctx._elements.get('tomorrowDaySlot').innerHTML.includes('data-rolling-date="2026-12-02"'));
+  assert.ok(ctx._elements.get('dayAfterTomorrowSlot').innerHTML.includes('data-rolling-date="2026-12-03"'));
 
-  // Przełączenie na 7 dni (od Czwartku 2026-12-03 do Środy 2026-12-09)
+  // Przełączenie na 7 dni (od Piątku 2026-12-04 do Czwartku 2026-12-10)
   ctx.App.setHorizonDays(7);
   const weekCols = ctx.App.renderRollingWeek('2026-12-01');
   assert.strictEqual(weekCols.length, 7);
-  assert.strictEqual(weekCols[6].date, '2026-12-09');
+  assert.strictEqual(weekCols[6].date, '2026-12-10');
 });
 
 // 12b. Kalendarz tygodniowy pokazuje wyłącznie zadania wprowadzone do Kalendarza
@@ -458,24 +461,27 @@ test('Kalendarz tygodniowy (renderRollingWeek) wyświetla wyłącznie zadania z 
     { id: 'c_today', date: '2026-12-01', title: 'Wizyta u dentysty', note: '', roleId: 'r1', q: 2, done: false, createdAt: 1 },
     { id: 'c_tom', date: '2026-12-02', title: 'Oddać projekt', note: '', roleId: 'r2', q: 1, done: false, createdAt: 2 },
     { id: 'c_after', date: '2026-12-03', title: 'Spotkanie z klientem', note: '', roleId: 'r4', q: 2, done: false, createdAt: 4 },
-    { id: 'c_done', date: '2026-12-03', title: 'Zrobione przypomnienie', note: '', roleId: 'r1', q: 2, done: true, createdAt: 3 }
+    { id: 'c_plus3', date: '2026-12-04', title: 'Przegląd auta', note: '', roleId: 'r1', q: 2, done: false, createdAt: 5 },
+    { id: 'c_done', date: '2026-12-04', title: 'Zrobione przypomnienie', note: '', roleId: 'r1', q: 2, done: true, createdAt: 3 }
   ];
   ctx.Store.state = st;
   ctx.Store.rebaseline();
 
   const cols = ctx.App.renderRollingWeek('2026-12-01');
   const tomHtml = ctx._elements.get('tomorrowDaySlot').innerHTML;
+  const afterHtml = ctx._elements.get('dayAfterTomorrowSlot').innerHTML;
   const html = ctx._elements.get('rollingWeekGrid').innerHTML;
-  assert.strictEqual(cols[0].date, '2026-12-03');
+  assert.strictEqual(cols[0].date, '2026-12-04');
   assert.strictEqual(cols[0].itemCount, 1);
   assert.strictEqual(cols[1].itemCount, 0);
-  assert.ok(tomHtml.includes('Oddać projekt'), 'Przypomnienie na jutro powinno trafić do prawego kafelka');
-  assert.ok(!html.includes('Oddać projekt'), 'Dzień jutrzejszy nie może się dublować w kalendarzu tygodniowym');
-  assert.ok(html.includes('Spotkanie z klientem'), 'Brak zadania z Kalendarza od pojutrza');
-  assert.ok(!html.includes('Zadanie tylko z Matrycy') && !tomHtml.includes('Zadanie tylko z Matrycy'), 'Zadanie spoza Kalendarza nie powinno się wyświetlać');
-  assert.ok(!html.includes('Wyjście na spacer') && !tomHtml.includes('Wyjście na spacer'), 'Nawyk z Ostrzenia Piły nie powinien się wyświetlać');
-  assert.ok(!html.includes('Zakupy spożywcze') && !tomHtml.includes('Zakupy spożywcze'), 'Zakupy nie powinny się wyświetlać w kalendarzu tygodniowym');
-  assert.ok(!html.includes('Zrobione przypomnienie') && !tomHtml.includes('Zrobione przypomnienie'), 'Odklikane przypomnienie nie powinno się wyświetlać');
+  assert.ok(tomHtml.includes('Oddać projekt'), 'Przypomnienie na jutro powinno trafić do 1. prawego kafelka');
+  assert.ok(afterHtml.includes('Spotkanie z klientem'), 'Przypomnienie na pojutrze powinno trafić do 2. prawego kafelka');
+  assert.ok(!html.includes('Oddać projekt') && !html.includes('Spotkanie z klientem'), 'Jutro i pojutrze nie mogą się dublować w kalendarzu tygodniowym');
+  assert.ok(html.includes('Przegląd auta'), 'Brak zadania z Kalendarza od +3 dni');
+  assert.ok(!html.includes('Zadanie tylko z Matrycy') && !tomHtml.includes('Zadanie tylko z Matrycy') && !afterHtml.includes('Zadanie tylko z Matrycy'), 'Zadanie spoza Kalendarza nie powinno się wyświetlać');
+  assert.ok(!html.includes('Wyjście na spacer') && !tomHtml.includes('Wyjście na spacer') && !afterHtml.includes('Wyjście na spacer'), 'Nawyk z Ostrzenia Piły nie powinien się wyświetlać');
+  assert.ok(!html.includes('Zakupy spożywcze') && !tomHtml.includes('Zakupy spożywcze') && !afterHtml.includes('Zakupy spożywcze'), 'Zakupy nie powinny się wyświetlać w kalendarzu tygodniowym');
+  assert.ok(!html.includes('Zrobione przypomnienie') && !tomHtml.includes('Zrobione przypomnienie') && !afterHtml.includes('Zrobione przypomnienie'), 'Odklikane przypomnienie nie powinno się wyświetlać');
 });
 
 // 13. Moduł Posiłków (🥕): sumowanie składników i okno zakupowe 2x w tygodniu (Środa = 3 dni, Sobota = 4 dni)
@@ -784,8 +790,8 @@ test('Kalendarz firmowy (💼): osobny kalendarz miesięczny i tygodniowy dla pr
   assert.ok(workHtml.includes('Projekt: Smyk Avenida') && workHtml.includes('Montaż: Gaz-System'));
   assert.ok(!workHtml.includes('Sprawa osobista'), 'Sprawa osobista nie powinna pojawić się w kalendarzu firmowym');
 
-  // Osobisty kalendarz tygodniowy (od pojutrza) NIE miesza projektów firmowych
-  ctx.App.renderRollingWeek('2026-12-02');
+  // Osobisty kalendarz tygodniowy (od +3 dni) NIE miesza projektów firmowych
+  ctx.App.renderRollingWeek('2026-12-01');
   const persHtml = ctx._elements.get('rollingWeekGrid').innerHTML;
   assert.ok(persHtml.includes('Sprawa osobista'));
   assert.ok(!persHtml.includes('Projekt: Smyk Avenida'), 'Projekt firmowy nie powinien mieszać się w osobistym kalendarzu tygodniowym');
@@ -1857,8 +1863,8 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
-  // Test 36: Jedna wspólna lista (Q1 → Q3 → Q2) + jutro po prawej (4fr:1fr) + notatki na dole (v24.0)
-  const layoutName = 'Układ v24.0: jedna lista Q1→Q3→Q2 bez formularzy, jutro po prawej, notatki na dole, kalendarz od pojutrza';
+  // Test 36: Jedna wspólna lista (Q1 → Q3 → Q2) + Jutro + Pojutrze (60/20/20) + notatki na dole (v24.1)
+  const layoutName = 'Układ v24.1: 60/20/20 (Dziś Q1→Q3→Q2 | Jutro | Pojutrze), notatki na dole, kalendarz od +3 dni';
   try {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
@@ -1868,11 +1874,11 @@ function createDevice(mockDb) {
     const rollPos = html.indexOf('id="rollingWeekSection"');
     assert.ok(homeStart > 0 && padPos > homeStart && rollPos > padPos, 'Szybki Notatnik musi znajdować się między #matrixHomeLayout a #rollingWeekSection');
     const homeBlock = html.slice(homeStart, padPos);
-    assert.ok(homeBlock.includes('id="matrixGrid"') && homeBlock.includes('id="tomorrowDaySlot"'), '#matrixHomeLayout musi zawierać #matrixGrid i #tomorrowDaySlot obok siebie');
+    assert.ok(homeBlock.includes('id="matrixGrid"') && homeBlock.includes('id="tomorrowDaySlot"') && homeBlock.includes('id="dayAfterTomorrowSlot"'), '#matrixHomeLayout musi zawierać #matrixGrid, #tomorrowDaySlot i #dayAfterTomorrowSlot');
     assert.ok(!html.includes('id="qLegendBar"'), 'Pasek legendy #qLegendBar powinien zostać całkowicie usunięty z index.html');
     assert.ok(!html.includes('id="mobileQLegendToggleBtn"'), 'Przycisk mobilny #mobileQLegendToggleBtn powinien zostać całkowicie usunięty z index.html');
 
-    assert.ok(/\.matrix-home-split\s*\{[^}]*minmax\(0,\s*4fr\)\s+minmax\(210px,\s*1fr\)/s.test(css), 'CSS musi ustawiać układ 4fr : 1fr na .matrix-home-split');
+    assert.ok(/\.matrix-home-split\s*\{[^}]*minmax\(0,\s*3fr\)\s+minmax\(195px,\s*1fr\)\s+minmax\(195px,\s*1fr\)/s.test(css), 'CSS musi ustawiać układ 3fr : 1fr : 1fr (60/20/20) na .matrix-home-split');
     assert.ok(!/\.quad-card\.quad-notepad\s*\{[^}]*order:\s*-1/s.test(css), 'Notatnik nie może mieć już mobilnego order: -1');
 
     const ctx = createSandbox();
