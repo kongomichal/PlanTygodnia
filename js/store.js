@@ -322,6 +322,7 @@ const Store = {
     if (typeof s.welcomeAckDay !== 'string') s.welcomeAckDay = '';
     s.studyPlanJan2027ImportedV1 = Boolean(s.studyPlanJan2027ImportedV1);
     s.studyPlanJan2027ImportedV2 = Boolean(s.studyPlanJan2027ImportedV2);
+    s.studyPlanJan2027ImportedV3 = Boolean(s.studyPlanJan2027ImportedV3);
     delete s.quickNotePos;
     s.horizonDays = Number(s.horizonDays) === 7 ? 7 : 5;
 
@@ -1068,6 +1069,7 @@ const Store = {
     out.welcomeAckDay = waa >= wab ? waa : wab;
     out.studyPlanJan2027ImportedV1 = Boolean(ca.studyPlanJan2027ImportedV1 || cb.studyPlanJan2027ImportedV1);
     out.studyPlanJan2027ImportedV2 = Boolean(ca.studyPlanJan2027ImportedV2 || cb.studyPlanJan2027ImportedV2);
+    out.studyPlanJan2027ImportedV3 = Boolean(ca.studyPlanJan2027ImportedV3 || cb.studyPlanJan2027ImportedV3);
 
     // Scalanie planu posiłków per dzień i pora posiłku
     out.mealPlan = {};

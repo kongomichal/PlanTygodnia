@@ -33,9 +33,7 @@ const App = {
       let authAct = false;
       try { authAct = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
       if (!(authAct && window.Sync && !window.Sync.initialSyncComplete)) {
-        this.ensureImportedBooks();
-        this.ensureImportedStudyPlanJan2027();
-        this.ensureImportedStudyPlanJan2027V2();
+        this.runPostSyncImports();
       }
       this.renderAll();
     });
@@ -55,9 +53,7 @@ const App = {
     let authActiveInit = false;
     try { authActiveInit = localStorage.getItem('kompas_auth_active') === '1'; } catch (e) {}
     if (!(authActiveInit && window.Sync && !window.Sync.initialSyncComplete)) {
-      this.ensureImportedBooks();
-      this.ensureImportedStudyPlanJan2027();
-      this.ensureImportedStudyPlanJan2027V2();
+      this.runPostSyncImports();
     }
     this._lastKnownToday = this.today();
     this.renderAll();
@@ -6497,6 +6493,76 @@ const App = {
       return changed;
     } finally {
       this._importingStudyPlanV2Guard = false;
+    }
+  },
+
+  runPostSyncImports() {
+    this.ensureImportedBooks();
+    this.ensureImportedStudyPlanJan2027();
+    this.ensureImportedStudyPlanJan2027V2();
+    this.ensureImportedStudyPlanJan2027V3();
+  },
+
+  // V3: naprawia wcześniejszy wyścig synchronizacji — przywraca/dodaje wszystkie 23 dni (28.12–19.01, również dni minione)
+  // jako zwykłe przypomnienia w Kalendarzu (Q1 / Umysł & Studia) i natychmiast materializuje dni <= dziś na Matrycy.
+  ensureImportedStudyPlanJan2027V3() {
+    if (!Store.state || this._importingStudyPlanV3Guard) return false;
+    if (Store.state._isSeedOnly && typeof window !== 'undefined' && window.Sync && !window.Sync.user) return false;
+    if (Store.state.studyPlanJan2027ImportedV3) return false;
+
+    this._importingStudyPlanV3Guard = true;
+    try {
+      if (!Array.isArray(Store.state.reminders)) Store.state.reminders = [];
+      if (!Array.isArray(Store.state.tasks)) Store.state.tasks = [];
+      if (!Store.state.deleted || typeof Store.state.deleted !== 'object') Store.state.deleted = {};
+      const deletedMap = Store.state.deleted;
+      const baseTs = Date.now();
+      let changed = false;
+
+      this.STUDY_PLAN_JAN_2027_V2_SEED.forEach((item, idx) => {
+        delete deletedMap['reminders:' + item.id];
+        delete deletedMap[`tasks:t_cal_${item.id}_${item.date}`];
+        delete deletedMap[`tasks:t_cal_${item.id}`];
+
+        if (!Store.state.reminders.some(r => r && r.id === item.id)) {
+          Store.state.reminders.push({
+            id: item.id,
+            date: item.date,
+            title: item.title,
+            note: item.note,
+            roleId: 'r2',
+            q: 1,
+            activatedTaskId: null,
+            done: false,
+            createdAt: baseTs + idx,
+            updatedAt: baseTs + idx
+          });
+          changed = true;
+        }
+      });
+
+      Store.state.studyPlanJan2027ImportedV2 = true;
+      Store.state.studyPlanJan2027ImportedV3 = true;
+
+      // Od razu zmaterializuj wszystkie minione i dzisiejsze dni (np. 28.12, 29.12, 30.12) na liście zadań
+      this.processDueReminders();
+
+      const syncObj = (typeof Sync !== 'undefined' ? Sync : window.Sync);
+      if (syncObj && syncObj.isRemoteChange) {
+        Store.persist(false, false, true);
+        if (typeof setTimeout === 'function') {
+          setTimeout(() => {
+            if (syncObj.user && !syncObj.isRemoteChange && typeof syncObj.pushToCloud === 'function') {
+              syncObj.pushToCloud();
+            }
+          }, 150);
+        }
+      } else {
+        Store.persist(true, true, true);
+      }
+      return changed;
+    } finally {
+      this._importingStudyPlanV3Guard = false;
     }
   },
 

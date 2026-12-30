@@ -228,6 +228,7 @@ const Sync = {
           rules: Array.isArray(s.rules) ? this._cleanClone(s.rules) : [],
           studyPlanJan2027ImportedV1: Boolean(s.studyPlanJan2027ImportedV1),
           studyPlanJan2027ImportedV2: Boolean(s.studyPlanJan2027ImportedV2),
+          studyPlanJan2027ImportedV3: Boolean(s.studyPlanJan2027ImportedV3),
           restoredDefaultSawV135: Boolean(s.restoredDefaultSawV135)
         };
       default:
@@ -301,6 +302,7 @@ const Sync = {
       if (Array.isArray(data.rules)) state.rules = this._cleanClone(data.rules);
       if (data.studyPlanJan2027ImportedV1 !== undefined) state.studyPlanJan2027ImportedV1 = Boolean(data.studyPlanJan2027ImportedV1);
       if (data.studyPlanJan2027ImportedV2 !== undefined) state.studyPlanJan2027ImportedV2 = Boolean(data.studyPlanJan2027ImportedV2);
+      if (data.studyPlanJan2027ImportedV3 !== undefined) state.studyPlanJan2027ImportedV3 = Boolean(data.studyPlanJan2027ImportedV3);
       if (data.restoredDefaultSawV135 !== undefined) state.restoredDefaultSawV135 = Boolean(data.restoredDefaultSawV135);
       return prev !== this._stableStringify(this._extractMeta(state, 'prefs'));
     }
@@ -724,6 +726,9 @@ const Sync = {
       this.lastError = null;
       store.markUnsynced(false);
       this.setStatus('synced');
+      if (window.App && typeof window.App.runPostSyncImports === 'function') {
+        window.App.runPostSyncImports();
+      }
       if (window.App && typeof window.App.renderAll === 'function') window.App.renderAll();
       this.ensureDailyCloudBackup();
     };

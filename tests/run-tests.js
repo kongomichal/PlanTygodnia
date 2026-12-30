@@ -1771,6 +1771,10 @@ function createDevice(mockDb) {
     freshDev.Store.state.quickNote = 'Nowa notatka z telefonu';
     freshDev.Store.state.reminders.push({ id: 'c_fresh', date: '2026-12-29', title: 'Wizyta lekarska', note: '', roleId: 'r1', q: 1, done: false, createdAt: Date.now() });
     await freshDev.Sync.pushToCloud();
+    while (freshDev.Sync.pushing) {
+      await new Promise(r => setTimeout(r, 5));
+    }
+    await freshDev.Sync.pushToCloud();
 
     // Stare urządzenie sprzed 3 dni ma lokalnie zupełnie stary stan i NIE ukończyło initialSyncComplete
     const staleDev = createDevice(mock.db);
@@ -2077,34 +2081,40 @@ function createDevice(mockDb) {
     assert.strictEqual(ctx.App.pickSmartDate('later', '2026-12-23').date, '2026-12-29');
 
     // 5. submitSpotlightTask w trybie 'today' od razu materializuje zadanie na Matrycy w wybranym Q, filarze i z notatką
-    ctx.App.setSpotlightUrgency('today');
-    ctx.App.setSpotlightQ(1);
-    ctx.App.setSpotlightRole('r4');
-    const mockTitleInp = { value: 'Pilna faktura' };
-    const mockNoteInp = { value: 'Kwota 2450 zł, NIP w mailu' };
-    const createdToday = ctx.App.submitSpotlightTask({ title: mockTitleInp, note: mockNoteInp }, '2026-12-23');
-    assert.strictEqual(createdToday.date, '2026-12-23');
-    assert.strictEqual(createdToday.q, 1);
-    assert.strictEqual(createdToday.roleId, 'r4');
-    assert.strictEqual(createdToday.note, 'Kwota 2450 zł, NIP w mailu', 'Notatka z paska Spotlight musi zapisać się w przypomnieniu');
-    assert.strictEqual(mockNoteInp.value, '', 'Pole notatki powinno zostać wyczyszczone po dodaniu zadania');
-    assert.ok(ctx.Store.state.tasks.some(t => t.remId === createdToday.id && t.q === 1 && t.roleId === 'r4' && t.note === 'Kwota 2450 zł, NIP w mailu'), 'Zadanie na dziś powinno od razu pojawić się na Matrycy wraz z notatką');
+    const origTodaySp = ctx.App.today;
+    ctx.App.today = () => '2026-12-23';
+    try {
+      ctx.App.setSpotlightUrgency('today');
+      ctx.App.setSpotlightQ(1);
+      ctx.App.setSpotlightRole('r4');
+      const mockTitleInp = { value: 'Pilna faktura' };
+      const mockNoteInp = { value: 'Kwota 2450 zł, NIP w mailu' };
+      const createdToday = ctx.App.submitSpotlightTask({ title: mockTitleInp, note: mockNoteInp }, '2026-12-23');
+      assert.strictEqual(createdToday.date, '2026-12-23');
+      assert.strictEqual(createdToday.q, 1);
+      assert.strictEqual(createdToday.roleId, 'r4');
+      assert.strictEqual(createdToday.note, 'Kwota 2450 zł, NIP w mailu', 'Notatka z paska Spotlight musi zapisać się w przypomnieniu');
+      assert.strictEqual(mockNoteInp.value, '', 'Pole notatki powinno zostać wyczyszczone po dodaniu zadania');
+      assert.ok(ctx.Store.state.tasks.some(t => t.remId === createdToday.id && t.q === 1 && t.roleId === 'r4' && t.note === 'Kwota 2450 zł, NIP w mailu'), 'Zadanie na dziś powinno od razu pojawić się na Matrycy wraz z notatką');
 
-    // 6. submitSpotlightTask w trybie 'later' trafia tylko do Kalendarza na 2026-12-29
-    const tasksCountBefore = ctx.Store.state.tasks.length;
-    ctx.App.setSpotlightUrgency('later');
-    ctx.App.setSpotlightQ(2);
-    const createdLater = ctx.App.submitSpotlightTask({ title: { value: 'Przegląd archiwum' } }, '2026-12-23');
-    assert.strictEqual(createdLater.date, '2026-12-29');
-    assert.strictEqual(ctx.Store.state.tasks.length, tasksCountBefore, 'Przyszłe zadanie nie powinno wskakiwać na dzisiejszą Matrycę');
+      // 6. submitSpotlightTask w trybie 'later' trafia tylko do Kalendarza na 2026-12-29
+      const tasksCountBefore = ctx.Store.state.tasks.length;
+      ctx.App.setSpotlightUrgency('later');
+      ctx.App.setSpotlightQ(2);
+      const createdLater = ctx.App.submitSpotlightTask({ title: { value: 'Przegląd archiwum' } }, '2026-12-23');
+      assert.strictEqual(createdLater.date, '2026-12-29');
+      assert.strictEqual(ctx.Store.state.tasks.length, tasksCountBefore, 'Przyszłe zadanie nie powinno wskakiwać na dzisiejszą Matrycę');
 
-    // 7. Ręczny wybór daty ('custom') zapisuje zadanie dokładnie na wskazaną datę
-    ctx.App.setSpotlightCustomDate('2027-01-10');
-    assert.strictEqual(ctx.App.spotlightUrgency, 'custom');
-    assert.strictEqual(ctx.App.pickSmartDate('custom', '2026-12-23').date, '2027-01-10');
-    const createdCustom = ctx.App.submitSpotlightTask({ title: { value: 'Zjazd uczelnia' } }, '2026-12-23');
-    assert.strictEqual(createdCustom.date, '2027-01-10');
-    assert.strictEqual(ctx.Store.state.tasks.length, tasksCountBefore, 'Zadanie na ręczną przyszłą datę nie powinno wskakiwać na dzisiejszą Matrycę');
+      // 7. Ręczny wybór daty ('custom') zapisuje zadanie dokładnie na wskazaną datę
+      ctx.App.setSpotlightCustomDate('2027-01-10');
+      assert.strictEqual(ctx.App.spotlightUrgency, 'custom');
+      assert.strictEqual(ctx.App.pickSmartDate('custom', '2026-12-23').date, '2027-01-10');
+      const createdCustom = ctx.App.submitSpotlightTask({ title: { value: 'Zjazd uczelnia' } }, '2026-12-23');
+      assert.strictEqual(createdCustom.date, '2027-01-10');
+      assert.strictEqual(ctx.Store.state.tasks.length, tasksCountBefore, 'Zadanie na ręczną przyszłą datę nie powinno wskakiwać na dzisiejszą Matrycę');
+    } finally {
+      ctx.App.today = origTodaySp;
+    }
 
     passed++;
     console.log(`  ✅ ${spotlightName}`);
@@ -2298,6 +2308,35 @@ function createDevice(mockDb) {
     const merged = ctx.Store.merge(ctx.Store.state, ctx.Store.normalizeState(otherRaw));
     assert.strictEqual(merged.studyPlanJan2027ImportedV2, true);
     assert.strictEqual(merged.reminders.filter(r => /^c_study2_/.test(r.id)).length, 23);
+
+    // 4. Regresja V3 (v24.5): stan z flagą V2=true, ale brakującymi dniami 29.12–19.01 i śladami w deleted
+    const brokenRaw = ctx.Seed.build();
+    delete brokenRaw._isSeedOnly;
+    brokenRaw.studyPlanJan2027ImportedV2 = true;
+    brokenRaw.studyPlanJan2027ImportedV3 = false;
+    brokenRaw.reminders = [
+      { id: 'c_study2_01', date: '2026-12-28', title: '📚 [30 min] Projekt grupowy – licencjat: podział zadań i zebranie źródeł', note: '', roleId: 'r2', q: 1, done: false, createdAt: 1 }
+    ];
+    brokenRaw.tasks = [];
+    brokenRaw.deleted = { 'reminders:c_study2_02': 123, 'tasks:t_cal_c_study2_02_2026-12-29': 123 };
+    ctx.Store.state = ctx.Store.normalizeState(brokenRaw);
+    ctx.Store.rebaseline();
+
+    const origToday = ctx.App.today;
+    ctx.App.today = () => '2026-12-30';
+    try {
+      const didImportV3 = ctx.App.ensureImportedStudyPlanJan2027V3();
+      assert.strictEqual(didImportV3, true);
+      assert.strictEqual(ctx.Store.state.studyPlanJan2027ImportedV3, true);
+      assert.strictEqual(ctx.Store.state.reminders.filter(r => /^c_study2_/.test(r.id)).length, 23, 'V3 musi przywrócić komplet 23 przypomnień w Kalendarzu');
+      assert.ok(ctx.Store.state.tasks.some(t => t.remId === 'c_study2_01' && t.scheduledDate === '2026-12-28'), '28.12 musi być na Matrycy');
+      assert.ok(ctx.Store.state.tasks.some(t => t.remId === 'c_study2_02' && t.scheduledDate === '2026-12-29'), '29.12 musi być na Matrycy mimo nieodklikanego 28.12');
+      assert.ok(ctx.Store.state.tasks.some(t => t.remId === 'c_study2_03' && t.scheduledDate === '2026-12-30'), '30.12 musi być na Matrycy mimo nieodklikanego 28.12');
+      assert.strictEqual(ctx.Store.state.tasks.some(t => t.remId === 'c_study2_04'), false, 'Przyszły dzień 31.12 nie powinien jeszcze wyskakiwać na Matrycę');
+      assert.strictEqual(ctx.App.ensureImportedStudyPlanJan2027V3(), false, 'Ponowne wywołanie V3 nie może tworzyć duplikatów');
+    } finally {
+      ctx.App.today = origToday;
+    }
 
     passed++;
     console.log(`  ✅ ${studyV2Name}`);
