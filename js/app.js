@@ -21,8 +21,9 @@ const App = {
 
   init() {
     Store.init();
-    this.calYear = Store.state.year || 2026;
-    this.workCalYear = Store.state.year || 2026;
+    const curRealYear = parseInt(this.today().slice(0, 4), 10) || Store.state.year || 2026;
+    this.calYear = curRealYear;
+    this.workCalYear = curRealYear;
     this.initTheme();
 
     if (window.Sync && typeof window.Sync.init === 'function') {
@@ -2292,7 +2293,7 @@ const App = {
       { q: 2, title: '💎 Ćwiartka II: Niepilne, Ważne', cls: 'q2' }
     ];
     const today = this.today();
-    const tasks = Store.state.tasks.filter(t => (t.year || Store.state.year) === Store.state.year);
+    const tasks = (Store.state.tasks || []).filter(Boolean);
 
     const gridEl = document.getElementById('matrixGrid');
     if (!gridEl) return;

@@ -2424,6 +2424,37 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
+  // 43. Regresja przejścia roku 2026 -> 2027: aktywne zadania z obu lat muszą być widoczne w renderMatrix (v24.6)
+  const rolloverYearName = 'Przejście roku 2026→2027: renderMatrix pokazuje aktywne zadania z 2026 i 2027 oraz getSavedYears zawiera bieżący rok';
+  try {
+    const ctx = createSandbox();
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.year = 2026;
+    raw.tasks = [
+      { id: 't_2026', title: 'Zaległe zadanie 2026', roleId: 'r1', q: 1, scheduledDate: '2026-12-30', year: 2026, createdAt: 10 },
+      { id: 't_2027', title: 'Nowe zadanie 2027 ze Spotlight', roleId: 'r1', q: 2, scheduledDate: '2027-01-01', year: 2027, createdAt: 20 }
+    ];
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    ctx.App.renderMatrix();
+    const gridHtml = ctx._elements.get('matrixGrid').innerHTML;
+    assert.ok(gridHtml.includes('Zaległe zadanie 2026'), 'Zaległe zadanie z 2026 musi być widoczne');
+    assert.ok(gridHtml.includes('Nowe zadanie 2027 ze Spotlight'), 'Nowe zadanie z 2027 musi być widoczne mimo Store.state.year === 2026');
+
+    const savedYears = ctx.Store.getSavedYears(ctx.Store.state);
+    assert.ok(savedYears.includes(new Date().getFullYear()), 'getSavedYears powinno zawsze zawierać bieżący rok kalendarzowy');
+
+    passed++;
+    console.log(`  ✅ ${rolloverYearName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: rolloverYearName, err });
+    console.error(`  ❌ ${rolloverYearName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
   console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
   if (failed > 0) {
     process.exit(1);

@@ -735,6 +735,8 @@ const Store = {
 
   getSavedYears(s) {
     const years = new Set();
+    const curYr = new Date().getFullYear();
+    if (curYr >= 2020 && curYr <= 2100) years.add(curYr);
     const addFromDateStr = (dStr, fallbackYear) => {
       const str = String(dStr || '').trim();
       if (/^\d{4}-\d{2}/.test(str)) {
