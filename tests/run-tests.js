@@ -94,6 +94,7 @@ function createSandbox() {
           id.startsWith('goalSubtasksList_') ||
           id.startsWith('rockSubtasksList_') ||
           id === 'goalsTableContainer' ||
+          id === 'goalsYearSwitcher' ||
           id === 'rollingWeekGrid' ||
           id === 'tomorrowDaySlot' ||
           id === 'dayAfterTomorrowSlot' ||
@@ -2439,6 +2440,61 @@ function createDevice(mockDb) {
     failed++;
     failures.push({ name: rolloverYearName, err });
     console.error(`  ❌ ${rolloverYearName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // 44. Przełącznik lat w zakładce Cele (v24.9)
+  const goalsYearSwitcherName = 'Przełącznik lat w zakładce Cele: zbiera lata z celów i pozwala wrócić do 2026';
+  try {
+    const ctx = createSandbox();
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.year = 2027;
+    raw.tasks = [];
+    raw.archive = [];
+    raw.goalsArchive = [];
+    raw.reminders = [];
+    raw.workEvents = [];
+    raw.saw = [];
+    raw.mealPlan = {};
+    raw.journalEntries = [];
+    raw.quarterlyGoals = [
+      { id: 'g_2026', title: 'Cel z 2026 roku', roleId: 'r1', year: 2026, status: 'active', subtasks: [], createdAt: 100, deadline: '2027-03-01' }
+    ];
+    raw.weeklyRocks = [
+      { id: 'wr_2025', title: 'Kamień z 2025 roku', roleId: 'r2', year: 2025, weekStart: '2025-12-22', subtasks: [] }
+    ];
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    // 1. getSavedYears obejmuje lata z quarterlyGoals i weeklyRocks (nawet bez zadań/archiwum)
+    const savedYears = ctx.Store.getSavedYears(ctx.Store.state);
+    assert.ok(savedYears.includes(2026), 'getSavedYears musi zawierać 2026 z quarterlyGoals');
+    assert.ok(savedYears.includes(2025), 'getSavedYears musi zawierać 2025 z weeklyRocks');
+    assert.ok(savedYears.includes(new Date().getFullYear()), 'getSavedYears musi zawierać bieżący rok');
+
+    // 2. renderYearSelect renderuje przyciski lat w #goalsYearSwitcher i zaznacza aktywny rok
+    ctx.App.renderYearSelect();
+    const switcherHtml2027 = ctx._elements.get('goalsYearSwitcher').innerHTML;
+    assert.ok(switcherHtml2027.includes('onclick="App.setYear(2026)"'), 'Switcher musi zawierać przycisk powrotu do 2026');
+    assert.ok(switcherHtml2027.includes('onclick="App.setYear(2027)"'), 'Switcher musi zawierać przycisk dla 2027');
+    assert.ok(/goals-year-btn active"[^>]*>2027<\/button>/.test(switcherHtml2027), 'Rok 2027 powinien być aktywny');
+
+    // 3. Kliknięcie App.setYear(2026) przełącza stan i renderuje cele z 2026 w #goalsTableContainer
+    ctx.App.setYear(2026);
+    assert.strictEqual(ctx.Store.state.year, 2026, 'Store.state.year powinien przełączyć się na 2026');
+    const switcherHtml2026 = ctx._elements.get('goalsYearSwitcher').innerHTML;
+    assert.ok(/goals-year-btn active"[^>]*>2026<\/button>/.test(switcherHtml2026), 'Rok 2026 powinien być aktywny po przełączeniu');
+    ctx.App.renderGoals();
+    const goalsHtml = ctx._elements.get('goalsTableContainer').innerHTML;
+    assert.ok(goalsHtml.includes('Cel z 2026 roku'), 'Po przełączeniu na 2026 widok Celów musi wyświetlić cel z 2026 roku');
+
+    passed++;
+    console.log(`  ✅ ${goalsYearSwitcherName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: goalsYearSwitcherName, err });
+    console.error(`  ❌ ${goalsYearSwitcherName}`);
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 

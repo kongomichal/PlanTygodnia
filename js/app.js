@@ -746,6 +746,13 @@ const App = {
         .join('');
       sel.value = String(Store.state.year);
     }
+    const goalsYrWrap = document.getElementById('goalsYearSwitcher');
+    if (goalsYrWrap) {
+      goalsYrWrap.innerHTML = `<span class="goals-year-label">📅 Rok:</span>` + savedYears.map(yr => {
+        const active = yr === Number(Store.state.year);
+        return `<button type="button" class="goals-year-btn${active ? ' active' : ''}" aria-pressed="${active ? 'true' : 'false'}" onclick="App.setYear(${yr})">${yr}</button>`;
+      }).join('');
+    }
     document.querySelectorAll('.yearLabel').forEach(el => { el.textContent = Store.state.year; });
   },
 

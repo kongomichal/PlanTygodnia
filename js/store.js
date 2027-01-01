@@ -776,6 +776,26 @@ const Store = {
       addFromDateStr(g.doneAt, g.year);
     });
 
+    (s?.quarterlyGoals || []).forEach(g => {
+      if (!g || !String(g.title || '').trim()) return;
+      addFromDateStr(null, g.year);
+      addFromDateStr(g.createdAt || g.deadline);
+    });
+
+    (s?.weeklyRocks || []).forEach(r => {
+      if (!r || !String(r.title || '').trim()) return;
+      addFromDateStr(null, r.year);
+      addFromDateStr(r.weekStart);
+    });
+
+    Object.entries(s?.goals || {}).forEach(([yr, roleMap]) => {
+      if (!roleMap || typeof roleMap !== 'object') return;
+      const hasAny = Object.values(roleMap).some(v =>
+        v && typeof v === 'object' && (String(v.weekly || '').trim() || String(v.quarterly || '').trim())
+      );
+      if (hasAny) addFromDateStr(null, yr);
+    });
+
     (s?.saw || []).forEach(sw => {
       if (!sw || !String(sw.title || '').trim()) return;
       addFromDateStr(sw.startDate);
