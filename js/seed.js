@@ -30,7 +30,7 @@ const Seed = {
   },
 
   build() {
-    const year = 2026;
+    const year = (typeof D !== 'undefined' && typeof D.today === 'function' ? parseInt(D.today().slice(0, 4), 10) : 0) || new Date().getFullYear() || 2026;
     return {
       version: 2,
       _isSeedOnly: true,
@@ -49,7 +49,7 @@ const Seed = {
         { id: 'r4', emoji: '💼', name: 'Praca & Finanse', color: '#2563eb' }
       ],
       goals: {
-        2026: JSON.parse(JSON.stringify(this.DEFAULT_GOALS))
+        [year]: JSON.parse(JSON.stringify(this.DEFAULT_GOALS))
       },
       quickNote: '',
       welcomeAckDay: '',

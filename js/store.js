@@ -132,7 +132,8 @@ const Store = {
 
   normalizeState(s) {
     const def = Seed.build();
-    if (!s.year) s.year = 2026;
+    const currentYear = (typeof D !== 'undefined' && typeof D.today === 'function' ? parseInt(D.today().slice(0, 4), 10) : 0) || new Date().getFullYear() || 2026;
+    if (!s.year) s.year = currentYear;
     if (!s.theme) s.theme = 'light';
     if (!s.deleted) s.deleted = {};
     if (!s.fieldStamps) s.fieldStamps = {};
@@ -354,7 +355,7 @@ const Store = {
           title: String(g.title).trim(),
           roleId: validRoleIds.has(g.roleId) ? g.roleId : fallbackRole,
           quarter: Math.min(4, Math.max(1, parseInt(g.quarter, 10) || curQNum)),
-          year: parseInt(g.year, 10) || s.year || 2026,
+          year: parseInt(g.year, 10) || s.year || currentYear,
           status: g.status === 'queued' ? 'queued' : 'active',
           horizonLabel: String(g.horizonLabel || '').trim(),
           criteria: String(g.criteria || '').trim(),
@@ -374,7 +375,7 @@ const Store = {
         roleId: validRoleIds.has(r.roleId) ? r.roleId : fallbackRole,
         quarterlyGoalId: String(r.quarterlyGoalId || ''),
         note: String(r.note || '').trim(),
-        year: parseInt(r.year, 10) || s.year || 2026,
+        year: parseInt(r.year, 10) || s.year || currentYear,
         createdAt: Number(r.createdAt) || 1,
         ...(r.updatedAt ? { updatedAt: Number(r.updatedAt) } : {})
       }));
@@ -702,10 +703,10 @@ const Store = {
     // Lata działają wyłącznie na zasadzie zapisanego tekstu w miesiącach danego roku
     const savedYears = this.getSavedYears(s);
     if (!savedYears.includes(Number(s.year))) {
-      s.year = savedYears.includes(2026) ? 2026 : (savedYears[savedYears.length - 1] || 2026);
+      s.year = savedYears.includes(currentYear) ? currentYear : (savedYears[savedYears.length - 1] || currentYear);
     }
     if (!s.goals[s.year]) {
-      s.goals[s.year] = s.year === 2026 ? def.goals[2026] : {};
+      s.goals[s.year] = def.goals[s.year] || {};
     }
 
     // Usuń puste lata, w których żaden miesiąc nie ma zapisanych zadań/przypomnień/archiwum

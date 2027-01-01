@@ -98,6 +98,7 @@ const App = {
     const curToday = this.today(nowDate);
     const dayChanged = Boolean(this._lastKnownToday && this._lastKnownToday !== curToday);
     this._lastKnownToday = curToday;
+    this.ensureCurrentYearRollover(nowDate);
     const spawned = this.processDueReminders(nowDate);
     if (spawned || dayChanged) this.renderAll();
     this.ensureDailyWelcomeVisible(nowDate);
@@ -703,9 +704,28 @@ const App = {
     }
   },
 
+  ensureCurrentYearRollover(overrideNow = null) {
+    if (!Store.state) return false;
+    const realYear = parseInt(this.today(overrideNow || new Date()).slice(0, 4), 10) || new Date().getFullYear();
+    const flagKey = `plan_auto_year_${realYear}`;
+    let alreadyRolled = false;
+    try { alreadyRolled = localStorage.getItem(flagKey) === '1'; } catch (e) {}
+    if (alreadyRolled || Number(Store.state.year) >= realYear) return false;
+
+    Store.state.year = realYear;
+    this.calYear = realYear;
+    this.workCalYear = realYear;
+    if (!Store.state.goals || typeof Store.state.goals !== 'object') Store.state.goals = {};
+    if (!Store.state.goals[realYear]) Store.state.goals[realYear] = {};
+    try { localStorage.setItem(flagKey, '1'); } catch (e) {}
+    Store.persist(true, true, true);
+    return true;
+  },
+
   setYear(y) {
+    const curYr = parseInt(this.today().slice(0, 4), 10) || new Date().getFullYear();
     const savedYears = Store.getSavedYears(Store.state);
-    const target = Number(y) || 2026;
+    const target = Number(y) || curYr;
     if (!savedYears.includes(target)) return;
     Store.state.year = target;
     this.calYear = Store.state.year;
@@ -724,9 +744,10 @@ const App = {
   },
 
   renderYearSelect() {
+    const curYr = parseInt(this.today().slice(0, 4), 10) || new Date().getFullYear();
     const savedYears = Store.getSavedYears(Store.state);
     if (!savedYears.includes(Number(Store.state.year))) {
-      Store.state.year = savedYears.includes(2026) ? 2026 : (savedYears[savedYears.length - 1] || 2026);
+      Store.state.year = savedYears.includes(curYr) ? curYr : (savedYears[savedYears.length - 1] || curYr);
       this.calYear = Store.state.year;
     }
     const sel = document.getElementById('yearSelect');
@@ -1373,7 +1394,7 @@ const App = {
       doneDay: today,
       delayDays: delay,
       doneAt: stamp,
-      year: Store.state.year,
+      year: parseInt(today.slice(0, 4), 10) || Store.state.year,
       createdAt: Date.now()
     });
     this.save();
@@ -5012,7 +5033,7 @@ const App = {
       doneDay: today,
       delayDays: 0,
       doneAt: stamp,
-      year: Store.state.year,
+      year: parseInt(today.slice(0, 4), 10) || Store.state.year,
       createdAt: Date.now()
     });
     this.save();
@@ -6498,6 +6519,7 @@ const App = {
   },
 
   runPostSyncImports() {
+    this.ensureCurrentYearRollover();
     this.ensureImportedBooks();
     this.ensureImportedStudyPlanJan2027();
     this.ensureImportedStudyPlanJan2027V2();
@@ -9182,7 +9204,7 @@ const App = {
       doneDay: today,
       delayDays: 0,
       doneAt: stamp,
-      year: Store.state.year,
+      year: parseInt(today.slice(0, 4), 10) || Store.state.year,
       createdAt: Date.now()
     });
     this.save();

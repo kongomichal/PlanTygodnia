@@ -2446,6 +2446,31 @@ function createDevice(mockDb) {
     const savedYears = ctx.Store.getSavedYears(ctx.Store.state);
     assert.ok(savedYears.includes(new Date().getFullYear()), 'getSavedYears powinno zawsze zawierać bieżący rok kalendarzowy');
 
+    // Symulacja Nowego Roku 2028-01-01 (v24.7)
+    ctx.Store.state.year = 2027;
+    ctx.Store.state.tasks.push({ id: 't_2028', title: 'Nowe zadanie 2028', roleId: 'r1', q: 1, scheduledDate: '2028-01-01', year: 2028, createdAt: 30 });
+    const rolled = ctx.App.ensureCurrentYearRollover(new Date(2028, 0, 1, 10, 0));
+    assert.strictEqual(rolled, true, '1 stycznia 2028 aplikacja powinna automatycznie przełączyć się na 2028');
+    assert.strictEqual(ctx.Store.state.year, 2028);
+    assert.strictEqual(ctx.App.calYear, 2028);
+    assert.strictEqual(ctx.App.workCalYear, 2028);
+
+    // Ręczny powrót użytkownika do 2027 nie może zostać cofnięty przez kolejne wywołanie ensureCurrentYearRollover
+    ctx.App.setYear(2027);
+    assert.strictEqual(ctx.Store.state.year, 2027);
+    assert.strictEqual(ctx.App.ensureCurrentYearRollover(new Date(2028, 0, 1, 12, 0)), false);
+    assert.strictEqual(ctx.Store.state.year, 2027);
+
+    // Archiwizacja zadania w dniu 2028-01-01 zapisuje je pod rzeczywistym rokiem 2028 (nawet gdy przeglądany jest 2027)
+    ctx.App.doneTask('t_2028', new Date(2028, 0, 1, 14, 0));
+    assert.strictEqual(ctx.Store.state.archive[0].year, 2028, 'Zadanie ukończone w 2028 musi trafić do archiwum 2028');
+
+    // renderMatrix dalej pokazuje aktywne zadania z różnych lat jednocześnie
+    ctx.Store.state.tasks.push({ id: 't_2028_b', title: 'Kolejne zadanie 2028', roleId: 'r2', q: 2, scheduledDate: '2028-01-02', year: 2028, createdAt: 40 });
+    ctx.App.renderMatrix();
+    const html28 = ctx._elements.get('matrixGrid').innerHTML;
+    assert.ok(html28.includes('Nowe zadanie 2027 ze Spotlight') && html28.includes('Kolejne zadanie 2028'));
+
     passed++;
     console.log(`  ✅ ${rolloverYearName}`);
   } catch (err) {

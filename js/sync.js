@@ -219,7 +219,7 @@ const Sync = {
         };
       case 'prefs':
         return {
-          year: Number(s.year) || 2026,
+          year: Number(s.year) || new Date().getFullYear(),
           theme: s.theme || 'light',
           horizonDays: Number(s.horizonDays) === 7 ? 7 : 5,
           welcomeAckDay: String(s.welcomeAckDay || ''),
@@ -293,7 +293,7 @@ const Sync = {
     }
     if (metaKey === 'prefs') {
       const prev = this._stableStringify(this._extractMeta(state, 'prefs'));
-      if (data.year !== undefined) state.year = Number(data.year) || 2026;
+      if (data.year !== undefined) state.year = Number(data.year) || new Date().getFullYear();
       if (data.theme !== undefined) state.theme = data.theme || 'light';
       if (data.horizonDays !== undefined) state.horizonDays = Number(data.horizonDays) === 7 ? 7 : 5;
       if (data.welcomeAckDay !== undefined) state.welcomeAckDay = String(data.welcomeAckDay || '');
