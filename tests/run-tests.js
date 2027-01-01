@@ -408,8 +408,8 @@ test('Układ v18.0: pasek boczny #tools-right-sidebar (w tym books 📚), brak 4
   assert.ok(!html.includes('id="laterDrawer"'), 'Stara wąska szuflada #laterDrawer nie została zamieniona na pełny widok #view_later');
   assert.ok(html.includes('id="moreToolsBtn"'), 'Brak kółka rozwijającego menu dodatkowych narzędzi (#moreToolsBtn)');
   assert.ok(html.includes('id="moreToolsPopover"'), 'Brak rozwijanego menu dodatkowych narzędzi (#moreToolsPopover)');
-  assert.ok(html.includes('id="rollingWorkWeekGrid"'), 'Brak firmowego kalendarza tygodniowego (#rollingWorkWeekGrid)');
-  ['matrix', 'calendar', 'work_calendar', 'meals', 'books', 'people', 'saw', 'goals', 'mind', 'archive', 'later'].forEach(tab => {
+  assert.ok(!html.includes('id="rollingWorkWeekGrid"'), 'Usunięty firmowy kalendarz tygodniowy (#rollingWorkWeekGrid) nie może istnieć');
+  ['matrix', 'calendar', 'meals', 'books', 'people', 'saw', 'goals', 'mind', 'archive', 'later'].forEach(tab => {
     assert.ok(html.includes(`data-tab="${tab}"`), `Brak ikonki narzędzia data-tab="${tab}"`);
     assert.ok(html.includes(`id="view_${tab}"`), `Brak sekcji widoku #view_${tab}`);
   });
@@ -764,46 +764,36 @@ test('Moduł Bliscy & Rodzina (👥): co tydzień przypomina kolejną osobę z l
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
-// 19. Kalendarz firmowy (💼): miesięczny + tygodniowy plan pracy firmowy (osobny od spraw osobistych)
-test('Kalendarz firmowy (💼): osobny kalendarz miesięczny i tygodniowy dla projektów firmowych + Store.merge', () => {
+// 19. Osobisty kalendarz tygodniowy nadal działa czysto po usunięciu Kalendarza firmowego + Store.merge dla workEvents
+test('Osobisty kalendarz tygodniowy (bez firmowego) + pasywna kompatybilność workEvents w Store.merge', () => {
   const ctx = createSandbox();
   const st = ctx.Seed.build();
   delete st._isSeedOnly;
   st.horizonDays = 5;
   st.reminders = [
-    { id: 'c_pers', date: '2026-12-04', title: 'Sprawa osobista', note: '', roleId: 'r1', q: 2, done: false, createdAt: 1 }
+    { id: 'c_pers', date: '2026-12-04', title: 'Sprawa osobista', note: '', roleId: 'r1', q: 2, activatedTaskId: null, done: false, createdAt: 1 }
+  ];
+  st.workEvents = [
+    { id: 'we_1', date: '2026-12-04', title: 'Projekt: Smyk Avenida', note: 'Zabrać laser', done: false, createdAt: 1 },
+    { id: 'we_2', date: '2026-12-07', title: 'Montaż: Gaz-System', note: '', done: false, createdAt: 2 }
   ];
   ctx.Store.state = st;
   ctx.Store.rebaseline();
-
-  const ev1 = ctx.App.addWorkEvent('2026-12-04', 'Projekt: Smyk Avenida', 'Zabrać laser');
-  ctx.App.addWorkEvent('2026-12-07', 'Montaż: Gaz-System', '');
-
-  // Kalendarz tygodniowy firmowy pokazuje WYŁĄCZNIE projekty firmowe (bez spraw osobistych)
-  const cols1 = ctx.App.renderRollingWorkWeek('2026-12-04');
-  const workHtml = ctx._elements.get('rollingWorkWeekGrid').innerHTML;
-  assert.strictEqual(cols1.length, 5);
-  assert.strictEqual(cols1[0].date, '2026-12-04');
-  assert.strictEqual(cols1[0].itemCount, 1);
-  assert.strictEqual(cols1[3].date, '2026-12-07');
-  assert.strictEqual(cols1[3].itemCount, 1);
-  assert.ok(workHtml.includes('Projekt: Smyk Avenida') && workHtml.includes('Montaż: Gaz-System'));
-  assert.ok(!workHtml.includes('Sprawa osobista'), 'Sprawa osobista nie powinna pojawić się w kalendarzu firmowym');
 
   // Osobisty kalendarz tygodniowy (od +3 dni) NIE miesza projektów firmowych
   ctx.App.renderRollingWeek('2026-12-01');
   const persHtml = ctx._elements.get('rollingWeekGrid').innerHTML;
   assert.ok(persHtml.includes('Sprawa osobista'));
-  assert.ok(!persHtml.includes('Projekt: Smyk Avenida'), 'Projekt firmowy nie powinien mieszać się w osobistym kalendarzu tygodniowym');
+  assert.ok(!persHtml.includes('Projekt: Smyk Avenida'), 'Stary wpis workEvents nie powinien mieszać się w osobistym kalendarzu tygodniowym');
 
-  // Odhaczenie wpisu firmowego i synchronizacja w Store.merge
-  ctx.App.toggleWorkEventDone(ev1.id);
-  assert.strictEqual(ev1.done, true);
-  const other = ctx.Seed.build();
+  // Pasywna kompatybilność workEvents w Store.merge
+  st.workEvents[0].done = true;
+  st.workEvents[0].updatedAt = Date.now();
+  const other = ctx.Store.normalizeState(ctx.Seed.build());
   delete other._isSeedOnly;
   const merged = ctx.Store.merge(ctx.Store.state, other);
   assert.strictEqual(merged.workEvents.length, 2);
-  assert.strictEqual(merged.workEvents.find(w => w.id === ev1.id).done, true);
+  assert.strictEqual(merged.workEvents.find(w => w.id === 'we_1').done, true);
   assert.strictEqual(ctx.Store.sig(merged), ctx.Store.sig(ctx.Store.merge(merged, merged)));
 });
 
@@ -1670,14 +1660,15 @@ function createDevice(mockDb) {
     await devB.Sync.listenToUserDoc();
     await devC.Sync.listenToUserDoc();
 
-    // Urządzenie A: dodaje wpis w Kalendarzu firmowym
+    // Urządzenie A: dodaje wpis do kolekcji workEvents (test izolacji Firestore v3)
     mock.clearLog();
-    const we = devA.App.addWorkEvent('2026-12-22', 'Montaż Warszawa', 'Zabierać drabinę');
+    const we = { id: 'we_iso_1', date: '2026-12-22', title: 'Montaż Warszawa', note: 'Zabierać drabinę', done: false, createdAt: Date.now() };
+    devA.Store.state.workEvents.push(we);
     await devA.Sync.pushToCloud();
     assert.deepStrictEqual(
       mock.writeLog.map(w => w.path),
       [`users/plan_v2/workEvents/${we.id}`],
-      'Edycja Kalendarza firmowego MUSI zapisać wyłącznie 1 dokument workEvents/*'
+      'Edycja workEvents MUSI zapisać wyłącznie 1 dokument workEvents/*'
     );
 
     // Urządzenie B: edytuje Szybki Notatnik
@@ -1767,7 +1758,7 @@ function createDevice(mockDb) {
     const mock = createMockFirestore();
     const freshDev = createDevice(mock.db);
     await freshDev.Sync.listenToUserDoc();
-    freshDev.App.addWorkEvent('2026-12-28', 'Ważny wyjazd Poznań', '');
+    freshDev.Store.state.workEvents.push({ id: 'we_fresh_1', date: '2026-12-28', title: 'Ważny wyjazd Poznań', note: '', done: false, createdAt: Date.now() });
     freshDev.Store.state.quickNote = 'Nowa notatka z telefonu';
     freshDev.Store.state.reminders.push({ id: 'c_fresh', date: '2026-12-29', title: 'Wizyta lekarska', note: '', roleId: 'r1', q: 1, done: false, createdAt: Date.now() });
     await freshDev.Sync.pushToCloud();
@@ -2125,49 +2116,21 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
-  // Test 39: Harmonogram prac firmowych 1:1 z Panelu Muraven (bez godzin/RBH i bez suwaka) (v23.5)
-  const workSchedName = 'Harmonogram prac firmowych 1:1: tygodnie I-VI, 3 sloty textarea, kolory projektów, bez RBH i suwaka';
+  // Test 39: Usunięcie Kalendarza firmowego (💼) (v24.8)
+  const workSchedName = 'Usunięcie Kalendarza firmowego: brak ikony 💼, brak sekcji i brak metod w App';
   try {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
-    assert.ok(html.includes('class="work-schedule-wrap" id="workCalGrid"'), 'Brak kontenera .work-schedule-wrap#workCalGrid');
-    assert.ok(/\.work-sched-table\s*\{[^}]*table-layout:\s*fixed/s.test(css), 'Tabela powinna mieć table-layout: fixed, aby mieścić się bez suwaka');
-    assert.ok(!/\.work-sched-table\s*\{[^}]*min-width:\s*1400px/s.test(css), 'Tabela nie może mieć min-width: 1400px');
+    assert.strictEqual(html.includes('data-tab="work_calendar"'), false, 'index.html nie może zawierać przycisku data-tab="work_calendar"');
+    assert.strictEqual(html.includes('view_work_calendar'), false, 'index.html nie może zawierać sekcji view_work_calendar');
+    assert.strictEqual(html.includes('rollingWorkWeekSection'), false, 'index.html nie może zawierać sekcji rollingWorkWeekSection');
+    assert.strictEqual(html.includes('workCalGrid'), false, 'index.html nie może zawierać workCalGrid');
+    assert.strictEqual(css.includes('.work-sched-table'), false, 'style.css nie może zawierać .work-sched-table');
 
     const ctx = createSandbox();
-    const st = ctx.Store.normalizeState(ctx.Seed.build());
-    delete st._isSeedOnly;
-    st.workEvents = [];
-    ctx.Store.state = st;
-    ctx.Store.rebaseline();
-
-    // 1. Kolory projektów (deterministyczne, pusta komórka = #e2e8f0)
-    assert.strictEqual(ctx.App.getWorkProjectColor(''), '#e2e8f0');
-    const c1 = ctx.App.getWorkProjectColor('Grobla - etap 1');
-    const c2 = ctx.App.getWorkProjectColor('Grobla - etap 2');
-    assert.strictEqual(c1, c2, 'Projekty z tym samym prefiksem muszą mieć ten sam kolor');
-    assert.ok(ctx.App.WORK_SCHEDULE_PALETTE.includes(c1), 'Kolor musi pochodzić z palety 1:1');
-
-    // 2. Renderowanie tabeli Harmonogramu
-    ctx.App.workCalYear = 2026;
-    ctx.App.workCalMonth = 11; // grudzień 2026
-    ctx.App.updateWorkScheduleCell('2026-12-23', 0, 'Smyk - montaż');
-    assert.strictEqual(ctx.Store.state.workEvents.length, 1);
-    assert.strictEqual(ctx.Store.state.workEvents[0].title, 'Smyk - montaż');
-
-    const tableHtml = ctx._elements.get('workCalGrid').innerHTML;
-    assert.ok(tableHtml.includes('work-sched-table') && tableHtml.includes('I TYDZIEŃ') && tableHtml.includes('II TYDZIEŃ'));
-    assert.ok(tableHtml.includes('work-sched-input') && tableHtml.includes('Smyk - montaż'));
-    assert.ok(!tableHtml.includes('RBH'), 'Harmonogram w Planie Tygodnia nie może zawierać kolumn/odznak RBH');
-    assert.ok(!tableHtml.includes('min-width: 1400px'));
-
-    // 3. Edycja i usuwanie (wyczyszczenie komórki usuwa wpis i zapisuje ślad w deleted)
-    const createdId = ctx.Store.state.workEvents[0].id;
-    ctx.App.updateWorkScheduleCell('2026-12-23', 0, 'Smyk - wykończenie');
-    assert.strictEqual(ctx.Store.state.workEvents[0].title, 'Smyk - wykończenie');
-    ctx.App.updateWorkScheduleCell('2026-12-23', 0, '');
-    assert.strictEqual(ctx.Store.state.workEvents.length, 0);
-    assert.ok(ctx.Store.state.deleted['workEvents:' + createdId] > 0, 'Wyczyszczony slot musi zapisać ślad w deleted');
+    assert.strictEqual(ctx.App.renderWorkCalendar, undefined, 'App.renderWorkCalendar musi być usunięte');
+    assert.strictEqual(ctx.App.renderRollingWorkWeek, undefined, 'App.renderRollingWorkWeek musi być usunięte');
+    assert.strictEqual(ctx.App.addWorkEvent, undefined, 'App.addWorkEvent musi być usunięte');
 
     passed++;
     console.log(`  ✅ ${workSchedName}`);
@@ -2453,7 +2416,6 @@ function createDevice(mockDb) {
     assert.strictEqual(rolled, true, '1 stycznia 2028 aplikacja powinna automatycznie przełączyć się na 2028');
     assert.strictEqual(ctx.Store.state.year, 2028);
     assert.strictEqual(ctx.App.calYear, 2028);
-    assert.strictEqual(ctx.App.workCalYear, 2028);
 
     // Ręczny powrót użytkownika do 2027 nie może zostać cofnięty przez kolejne wywołanie ensureCurrentYearRollover
     ctx.App.setYear(2027);

@@ -12,11 +12,11 @@
   <meta name="application-name" content="Plan Tygodnia">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#f4f6fb" id="metaThemeColor">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=24.7">
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=24.7">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=24.7">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=24.7">
-  <link rel="manifest" href="manifest.webmanifest?v=24.7">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=24.8">
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=24.8">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=24.8">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=24.8">
+  <link rel="manifest" href="manifest.webmanifest?v=24.8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
@@ -24,11 +24,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <link rel="stylesheet" href="css/style.css?v=24.7">
+  <link rel="stylesheet" href="css/style.css?v=24.8">
 
   <script>
     (function () {
-      const APP_VERSION = '24.7';
+      const APP_VERSION = '24.8';
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get('v') !== APP_VERSION) {
@@ -226,7 +226,7 @@
   <div id="screenAuth">
     <div class="auth-portal-card">
       <div class="auth-portal-brand">
-        <img src="icon.svg?v=24.7" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
+        <img src="icon.svg?v=24.8" alt="Ikona" style="width:40px; height:40px; border-radius:10px;">
         <h1 class="auth-portal-title">Plan Tygodnia</h1>
       </div>
       <p class="auth-portal-subtitle">
@@ -335,7 +335,6 @@
     <aside id="tools-right-sidebar" aria-label="Pasek narzędzi">
       <button type="button" class="tools-circle-btn tab-btn active" data-tab="matrix" onclick="App.switchTab('matrix')" data-tip="Ekran główny: Matryca & Kalendarze tygodniowe" aria-label="Matryca Eisenhowera">🧭</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="calendar" onclick="App.switchTab('calendar')" data-tip="Kalendarz miesięczny (osobisty)" aria-label="Kalendarz miesięczny">📅</button>
-      <button type="button" class="tools-circle-btn tab-btn" data-tab="work_calendar" onclick="App.switchTab('work_calendar')" data-tip="Kalendarz firmowy (projekty i wyjazdy)" aria-label="Kalendarz firmowy">💼</button>
       <button type="button" class="tools-circle-btn tab-btn" data-tab="later" id="laterToolBtn" onclick="App.switchTab('later')" data-tip="Na później (pomysły)" aria-label="Na później">
         📥
         <span class="tools-badge-count" id="laterCount">0</span>
@@ -485,22 +484,6 @@
           <div id="rollingWeekGrid" class="rolling-week-grid"></div>
         </div>
 
-        <!-- Kalendarz tygodniowy — plan pracy firmowy (kiedy na jaki projekt jedziemy) -->
-        <div class="section-box" id="rollingWorkWeekSection" style="border-top:3px solid #2563eb;">
-          <div class="section-head">
-            <div>
-              <h2>💼 Kalendarz tygodniowy — plan pracy firmowy</h2>
-              <p style="font-size:0.78rem; color:var(--text-muted);">
-                Wyświetla wyłącznie projekty i wyjazdy wpisane do Kalendarza firmowego. Przesuwa się automatycznie z każdym kolejnym dniem.
-              </p>
-            </div>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <button type="button" class="btn" onclick="App.switchTab('work_calendar')">💼 Pełny miesiąc →</button>
-            </div>
-          </div>
-          <div id="rollingWorkWeekGrid" class="rolling-week-grid"></div>
-        </div>
-
       </section>
 
       <!-- ==================== NARZĘDZIE: PEŁNY KALENDARZ MIESIĘCZNY ==================== -->
@@ -531,28 +514,6 @@
           </div>
           <div class="cal-grid" id="calGrid"></div>
           <div id="calMobileRemindersList" class="cal-mobile-list"></div>
-        </div>
-      </section>
-
-      <!-- ==================== NARZĘDZIE: PEŁNY KALENDARZ FIRMOWY (💼) ==================== -->
-      <section id="view_work_calendar" class="tab-section" style="display:none;">
-        <div style="margin-bottom:12px;">
-          <button type="button" class="btn" onclick="App.switchTab('matrix')">← Wróć na ekran główny (Matryca)</button>
-        </div>
-        <div class="section-box" style="border-top:3px solid #2563eb;">
-          <div class="section-head">
-            <div>
-              <h2>💼 Kalendarz firmowy — plan pracy i projektów</h2>
-              <span style="font-size:0.78rem; color:var(--text-muted);">Kliknij bezpośrednio w komórkę, aby wpisać projekt (Enter lub klik poza polem zapisuje; kolory dobierają się automatycznie)</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <button class="btn" onclick="App.changeWorkMonth(-1)">◀</button>
-              <strong id="workCalMonthTitle" style="min-width:140px; text-align:center;">Grudzień 2026</strong>
-              <button class="btn" onclick="App.changeWorkMonth(1)">▶</button>
-            </div>
-          </div>
-          <div class="work-schedule-wrap" id="workCalGrid"></div>
-          <div id="workCalMobileList" class="cal-mobile-list"></div>
         </div>
       </section>
 
@@ -811,14 +772,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js?v=24.7"></script>
+  <script src="js/firebase-config.js?v=24.8"></script>
 
   <!-- Skrypty aplikacji -->
-  <script src="js/utils.js?v=24.7"></script>
-  <script src="js/seed.js?v=24.7"></script>
-  <script src="js/sync.js?v=24.7"></script>
-  <script src="js/store.js?v=24.7"></script>
-  <script src="js/app.js?v=24.7"></script>
+  <script src="js/utils.js?v=24.8"></script>
+  <script src="js/seed.js?v=24.8"></script>
+  <script src="js/sync.js?v=24.8"></script>
+  <script src="js/store.js?v=24.8"></script>
+  <script src="js/app.js?v=24.8"></script>
 
   <script>
     window.handleAuthAction = async function (type) {

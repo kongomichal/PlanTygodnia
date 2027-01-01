@@ -125,7 +125,7 @@ const Seed = {
           { id: 'wp_notepad', text: 'Zaplanować zadania z szybkiego notatnika', icon: '📝', targetTab: 'quickpad' },
           { id: 'wp_later', text: 'Zaplanować zadania z segregatora', icon: '📁', targetTab: 'later' },
           { id: 'wp_goals', text: 'Zaplanować zadania z celów', icon: '🎯', targetTab: 'goals' },
-          { id: 'wp_work', text: 'Planowanie tygodnia robót', icon: '💼', targetTab: 'work_calendar' }
+          { id: 'wp_work', text: 'Planowanie tygodnia robót', icon: '💼', targetTab: '' }
         ], createdAt: 1, updatedAt: 1 },
         { id: 's4', title: '📊 Rozliczenia, faktury i KSeF', roleId: 'r4', q: 2, activeDays: [4], doneDays: [], spawnedDates: [], dismissedDays: [], createdAt: 1, updatedAt: 1 }
       ],
