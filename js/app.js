@@ -7886,6 +7886,88 @@ const App = {
     return parseFloat(str.replace(',', '.'));
   },
 
+  ING_UNITS: [
+    { value: 'x', label: 'szt.' },
+    { value: 'paczka', label: 'paczka' },
+    { value: 'opak.', label: 'opak.' },
+    { value: 'g', label: 'g' },
+    { value: 'dag', label: 'dag' },
+    { value: 'kg', label: 'kg' },
+    { value: 'ml', label: 'ml' },
+    { value: 'l', label: 'l' },
+    { value: 'plaster', label: 'plaster' },
+    { value: 'kromka', label: 'kromka' },
+    { value: 'łyżka', label: 'łyżka' },
+    { value: 'butelka', label: 'butelka' },
+    { value: 'puszka', label: 'puszka' },
+    { value: 'słoik', label: 'słoik' }
+  ],
+
+  normalizeIngredientUnit(rawUnit) {
+    const u = String(rawUnit || '').toLowerCase().trim().replace(/\.$/, '');
+    if (!u || u === 'x' || u === '×' || u === 'szt' || u === 'sztuka' || u === 'sztuki' || u === 'sztuk') return 'x';
+    if (/^(paczk(a|i|ek)?|pacz)$/.test(u)) return 'paczka';
+    if (/^(opak(owani(e|a|ń|n))?|op)$/.test(u)) return 'opak.';
+    if (/^(plaster|plastr(a|y|ów|ow))$/.test(u)) return 'plaster';
+    if (/^(łyżk|lyzk)(a|i|ek)?$/.test(u)) return 'łyżka';
+    if (/^kromk(a|i|ek)?$/.test(u)) return 'kromka';
+    if (/^butelk(a|i|ek)?$/.test(u)) return 'butelka';
+    if (/^puszk(a|i|ek)?$/.test(u)) return 'puszka';
+    if (/^(słoik|sloik)(a|i|ów|ow)?$/.test(u)) return 'słoik';
+    if (['g', 'dag', 'kg', 'ml', 'l'].includes(u)) return u;
+    return u;
+  },
+
+  formatUnitForQty(unit, qty) {
+    const n = Math.round(Number(qty) * 100) / 100;
+    const isInt = Number.isInteger(n);
+    const absInt = Math.abs(Math.trunc(n));
+    const mod10 = absInt % 10;
+    const mod100 = absInt % 100;
+    const inflectFem = (one, few, many) => {
+      if (n === 1) return one;
+      if (!isInt) return few;
+      if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return few;
+      return many;
+    };
+    const inflectMasc = (one, few, many) => {
+      if (n === 1) return one;
+      if (!isInt) return few;
+      if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return few;
+      return many;
+    };
+    switch (unit) {
+      case 'paczka': return inflectFem('paczka', 'paczki', 'paczek');
+      case 'plaster': return inflectMasc('plaster', 'plastry', 'plastrów');
+      case 'łyżka': return inflectFem('łyżka', 'łyżki', 'łyżek');
+      case 'kromka': return inflectFem('kromka', 'kromki', 'kromek');
+      case 'butelka': return inflectFem('butelka', 'butelki', 'butelek');
+      case 'puszka': return inflectFem('puszka', 'puszki', 'puszek');
+      case 'słoik': return inflectMasc('słoik', 'słoiki', 'słoików');
+      default: return unit;
+    }
+  },
+
+  formatIngredientEntry(qtyRaw, unitRaw, nameRaw) {
+    const name = String(nameRaw || '').trim();
+    if (!name) return '';
+    const qStr = String(qtyRaw ?? '').trim();
+    const uStr = String(unitRaw || '').trim();
+    const unit = (!uStr || uStr === 'plain') ? 'x' : this.normalizeIngredientUnit(uStr);
+    if (!qStr) {
+      if (!uStr || uStr === 'x' || uStr === 'plain') return name;
+      const defaultQty = 1;
+      if (['g', 'dag', 'kg', 'ml', 'l'].includes(unit)) return `${defaultQty}${unit} ${name}`;
+      return `${defaultQty} ${this.formatUnitForQty(unit, defaultQty)} ${name}`;
+    }
+    const qty = this.parseQtyToken(qStr);
+    if (!(qty > 0)) return name;
+    const qtyLabel = this.formatQtyNumber(qty);
+    if (unit === 'x') return `${qtyLabel}x ${name}`;
+    if (['g', 'dag', 'kg', 'ml', 'l'].includes(unit)) return `${qtyLabel}${unit} ${name}`;
+    return `${qtyLabel} ${this.formatUnitForQty(unit, qty)} ${name}`;
+  },
+
   parseIngredientToken(rawToken) {
     const cleaned = String(rawToken || '').replace(/^[\s•\-*]+/, '').trim();
     if (!cleaned) return null;
@@ -7900,26 +7982,26 @@ const App = {
       }
     }
 
-    // Wariant 1: ilość na początku, np. "2x jajka", "2 x jajka", "1/4 paczka sera", "4 szt. jajka", "200g szynka", "0,5 kg kurczak"
-    const leadMatch = cleaned.match(/^(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?)\s*(x|×|szt\.?|g|dag|kg|ml|l|opak\.?|op\.?|plastr(?:y|ów|ow)?|łyżk(?:a|i)|kromk(?:a|i))?\s+(.+)$/i);
+    const UNIT_RE = '(?:x|×|sztuk(?:a|i)?|szt\\.?|paczk(?:a|i|ek)|pacz\\.?|opakowani(?:e|a|ń|n)|opak\\.?|op\\.?|butelk(?:a|i|ek)|puszk(?:a|i|ek)|słoik(?:a|i|ów|ow)?|sloik(?:a|i|ow)?|plastr(?:a|y|ów|ow)?|plaster|łyżk(?:a|i|ek)|lyzk(?:a|i|ek)|kromk(?:a|i|ek)|dag|kg|ml|g|l)';
+
+    // Wariant 1: ilość na początku, np. "2x jajka", "0,5 paczki Kabanosy", "1/4 paczka sera", "4 szt. jajka", "200g szynka", "0,5 kg kurczak"
+    const leadMatch = cleaned.match(new RegExp(`^(\\d+(?:[.,]\\d+)?(?:\\s*\\/\\s*\\d+(?:[.,]\\d+)?)?)\\s*(${UNIT_RE})?\\s+(.+)$`, 'i'));
     if (leadMatch) {
       const qty = this.parseQtyToken(leadMatch[1]);
-      const rawUnit = (leadMatch[2] || 'x').toLowerCase().replace(/\.$/, '');
-      const unit = (rawUnit === '×' || rawUnit === 'szt' || rawUnit === 'x') ? 'x' : rawUnit;
+      const unit = this.normalizeIngredientUnit(leadMatch[2] || 'x');
       const name = leadMatch[3].trim();
       if (qty > 0 && name) {
         return { qty, unit, hasExplicitQty: true, name, normName: this.normSearch(name) };
       }
     }
 
-    // Wariant 2: ilość na końcu, np. "jajka x2", "jajka 2x", "szynka 200g"
-    const trailMatch = cleaned.match(/^(.+?)\s+(?:x|×)\s*(\d+(?:[.,]\d+)?)$/i) ||
-      cleaned.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(x|×|szt\.?|g|dag|kg|ml|l)$/i);
+    // Wariant 2: ilość na końcu, np. "jajka x2", "Kabanosy 0,5 paczki", "szynka 200g", "ser 1/2 opak."
+    const trailMatch = cleaned.match(/^(.+?)\s+(?:x|×)\s*(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?)$/i) ||
+      cleaned.match(new RegExp(`^(.+?)\\s+(\\d+(?:[.,]\\d+)?(?:\\s*\\/\\s*\\d+(?:[.,]\\d+)?)?)\\s*(${UNIT_RE})$`, 'i'));
     if (trailMatch) {
       const name = trailMatch[1].trim();
-      const qty = parseFloat(trailMatch[2].replace(',', '.'));
-      const rawUnit = (trailMatch[3] || 'x').toLowerCase().replace(/\.$/, '');
-      const unit = (rawUnit === '×' || rawUnit === 'szt' || rawUnit === 'x') ? 'x' : rawUnit;
+      const qty = this.parseQtyToken(trailMatch[2]);
+      const unit = this.normalizeIngredientUnit(trailMatch[3] || 'x');
       if (qty > 0 && name) {
         return { qty, unit, hasExplicitQty: true, name, normName: this.normSearch(name) };
       }
@@ -8002,7 +8084,8 @@ const App = {
         label = g.countOccurrences > 1 ? `${g.countOccurrences}x ${g.name}` : g.name;
       } else {
         const spacer = ['g', 'dag', 'kg', 'ml', 'l'].includes(g.unit) ? '' : ' ';
-        label = `${this.formatQtyNumber(g.qty)}${spacer}${g.unit} ${g.name}`;
+        const unitLabel = this.formatUnitForQty(g.unit, g.qty);
+        label = `${this.formatQtyNumber(g.qty)}${spacer}${unitLabel} ${g.name}`;
       }
       out.push({
         key: g.key,
@@ -8405,17 +8488,33 @@ const App = {
     if (!list.length) {
       return `<div class="ing-reminders-empty">Brak produktów — wpisz pierwszy powyżej i naciśnij Enter lub „+ Dodaj”.</div>`;
     }
-    return list.map((item, idx) => `
+    return list.map((item, idx) => {
+      const parsed = this.parseIngredientToken(item) || { qty: 1, unit: 'plain', hasExplicitQty: false, name: String(item || '') };
+      const selectedUnit = parsed.unit === 'plain' ? 'x' : parsed.unit;
+      const hasKnownUnit = this.ING_UNITS.some(u => u.value === selectedUnit);
+      const unitOptions = (hasKnownUnit ? this.ING_UNITS : [...this.ING_UNITS, { value: selectedUnit, label: selectedUnit }])
+        .map(u => `<option value="${this.esc(u.value)}" ${u.value === selectedUnit ? 'selected' : ''}>${this.esc(u.label)}</option>`)
+        .join('');
+      const qtyVal = parsed.hasExplicitQty ? this.formatQtyNumber(parsed.qty) : '';
+      return `
       <div class="ing-reminder-row">
         <span class="ing-reminder-box" aria-hidden="true"></span>
-        <input type="text" class="ing-reminder-input" value="${this.esc(item)}" oninput="App.updateModalIngredient(${idx}, this.value)" onkeydown="if(event.key==='Enter'){ event.preventDefault(); document.getElementById('modalIngAddInput')?.focus(); }" placeholder="Nazwa produktu..." aria-label="Produkt ${idx + 1}">
+        <input type="text" class="ing-row-qty" inputmode="decimal" value="${this.esc(qtyVal)}" placeholder="1" oninput="App.updateModalIngredientPart(${idx}, 'qty', this.value)" onkeydown="if(event.key==='Enter'){ event.preventDefault(); document.getElementById('modalIngAddInput')?.focus(); }" title="Ilość na 1 posiłek (np. 0,5 lub 2)" aria-label="Ilość produktu ${idx + 1}">
+        <select class="ing-row-unit" onchange="App.updateModalIngredientPart(${idx}, 'unit', this.value)" aria-label="Jednostka produktu ${idx + 1}">
+          ${unitOptions}
+        </select>
+        <input type="text" class="ing-reminder-input" value="${this.esc(parsed.name)}" oninput="App.updateModalIngredientPart(${idx}, 'name', this.value)" onkeydown="if(event.key==='Enter'){ event.preventDefault(); document.getElementById('modalIngAddInput')?.focus(); }" placeholder="Nazwa produktu..." aria-label="Produkt ${idx + 1}">
         <button type="button" class="ing-reminder-del" onclick="App.removeModalIngredient(${idx})" title="Usuń produkt">✕</button>
       </div>
-    `).join('');
+    `;
+    }).join('');
   },
 
   renderModalIngredientsEditorHtml(labelText, showTip = false) {
     const count = (this.modalIngredients || []).length;
+    const unitOptions = this.ING_UNITS
+      .map(u => `<option value="${this.esc(u.value)}">${this.esc(u.label)}</option>`)
+      .join('');
     return `
       <div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
@@ -8423,7 +8522,11 @@ const App = {
           <span id="modalIngredientsCount" class="ing-count-badge">${this.formatIngredientCountLabel(count)}</span>
         </div>
         <div class="ing-add-bar">
-          <input type="text" id="modalIngAddInput" class="input-clean" placeholder="Dodaj produkt (np. 2x jajka, 200g szynka, pomidor)..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); App.addModalIngredientFromInput(); }">
+          <input type="text" id="modalIngQtyInput" class="input-clean ing-qty-input" inputmode="decimal" placeholder="Ilość" title="Ilość na 1 posiłek (np. 0,5 lub 2)" aria-label="Ilość na posiłek" onkeydown="if(event.key==='Enter'){ event.preventDefault(); App.addModalIngredientFromInput(); }">
+          <select id="modalIngUnitInput" class="input-clean ing-unit-select" aria-label="Jednostka">
+            ${unitOptions}
+          </select>
+          <input type="text" id="modalIngAddInput" class="input-clean ing-name-input" placeholder="Produkt (np. Kabanosy, Jajka, Ogórek)..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); App.addModalIngredientFromInput(); }">
           <button type="button" class="btn btn-primary" style="padding:8px 14px; white-space:nowrap;" onclick="App.addModalIngredientFromInput()">+ Dodaj</button>
         </div>
         <div id="modalIngredientsList" class="ing-reminders-list">
@@ -8431,7 +8534,7 @@ const App = {
         </div>
         ${showTip ? `
           <div style="font-size:0.7rem; color:var(--text-dim); margin-top:6px;">
-            💡 Każdy produkt dodaj jako osobny element — system automatycznie zsumuje powtarzające się składniki (np. „2x jajka” + „2x jajka” = <strong>4x jajka</strong>).
+            💡 Wpisz ilość i jednostkę na 1 posiłek — system sam pomnoży i zsumuje składniki z całego okresu (np. <strong>0,5 paczki Kabanosy</strong> × 4 dni = <strong>2 paczki Kabanosy</strong>).
           </div>
         ` : ''}
       </div>
@@ -8458,12 +8561,25 @@ const App = {
       inp.focus();
       return;
     }
-    const parsed = this.parseIngredientList(raw);
+    const qtyInp = document.getElementById('modalIngQtyInput');
+    const unitInp = document.getElementById('modalIngUnitInput');
+    const qtyVal = qtyInp ? String(qtyInp.value || '').trim() : '';
+    const unitVal = unitInp ? String(unitInp.value || '').trim() : 'x';
     if (!Array.isArray(this.modalIngredients)) this.modalIngredients = [];
-    parsed.forEach(item => this.modalIngredients.push(item));
+
+    if (qtyVal) {
+      const formatted = this.formatIngredientEntry(qtyVal, unitVal, raw);
+      if (formatted) this.modalIngredients.push(formatted);
+    } else {
+      const parsed = this.parseIngredientList(raw);
+      parsed.forEach(item => this.modalIngredients.push(item));
+    }
+
     inp.value = '';
+    if (qtyInp) qtyInp.value = '';
     this.refreshModalIngredientsUI();
-    inp.focus();
+    if (qtyInp) qtyInp.focus();
+    else inp.focus();
   },
 
   updateModalIngredient(idx, value) {
@@ -8471,6 +8587,28 @@ const App = {
     if (idx >= 0 && idx < this.modalIngredients.length) {
       this.modalIngredients[idx] = String(value || '');
     }
+  },
+
+  updateModalIngredientPart(idx, field, value) {
+    if (!Array.isArray(this.modalIngredients)) return;
+    if (idx < 0 || idx >= this.modalIngredients.length) return;
+    const current = this.parseIngredientToken(this.modalIngredients[idx]) || {
+      qty: 1,
+      unit: 'plain',
+      hasExplicitQty: false,
+      name: String(this.modalIngredients[idx] || '')
+    };
+    let qtyRaw = current.hasExplicitQty ? this.formatQtyNumber(current.qty) : '';
+    let unitRaw = current.unit;
+    let nameRaw = current.name;
+
+    if (field === 'qty') qtyRaw = String(value ?? '').trim();
+    else if (field === 'unit') {
+      unitRaw = String(value || 'x').trim();
+      if (!qtyRaw && unitRaw !== 'x' && unitRaw !== 'plain') qtyRaw = '1';
+    } else if (field === 'name') nameRaw = String(value || '').trim();
+
+    this.modalIngredients[idx] = this.formatIngredientEntry(qtyRaw, unitRaw, nameRaw);
   },
 
   removeModalIngredient(idx) {
@@ -8484,9 +8622,19 @@ const App = {
   collectModalIngredients() {
     const items = Array.isArray(this.modalIngredients) ? [...this.modalIngredients] : [];
     const inp = document.getElementById('modalIngAddInput');
+    const qtyInp = document.getElementById('modalIngQtyInput');
+    const unitInp = document.getElementById('modalIngUnitInput');
     if (inp && String(inp.value || '').trim()) {
-      items.push(String(inp.value).trim());
+      const qtyVal = qtyInp ? String(qtyInp.value || '').trim() : '';
+      const unitVal = unitInp ? String(unitInp.value || '').trim() : 'x';
+      if (qtyVal) {
+        const formatted = this.formatIngredientEntry(qtyVal, unitVal, inp.value);
+        if (formatted) items.push(formatted);
+      } else {
+        items.push(String(inp.value).trim());
+      }
       inp.value = '';
+      if (qtyInp) qtyInp.value = '';
     }
     const clean = [];
     items.forEach(entry => {

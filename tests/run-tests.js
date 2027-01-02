@@ -118,6 +118,8 @@ function createSandbox() {
           id === 'welcomeTimerBarFill' ||
           id === 'welcomeTimerHint' ||
           id === 'modalRoot' ||
+          id === 'modalIngQtyInput' ||
+          id === 'modalIngUnitInput' ||
           id === 'modalIngAddInput' ||
           id === 'modalIngredientsList' ||
           id === 'modalIngredientsCount'
@@ -2569,6 +2571,79 @@ function createDevice(mockDb) {
     failed++;
     failures.push({ name: dishCatsName, err });
     console.error(`  ❌ ${dishCatsName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
+  // 46. Pola ilości i jednostki dla składników dań oraz sumowanie paczek (v25.1)
+  const ingQtyUnitsName = 'Ilość i jednostka składników: Kabanosy 0,5 paczki × 4 dni = 2 paczki Kabanosy + pola w modalu';
+  try {
+    const ctx = createSandbox();
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.dishes = [];
+    raw.mealPlan = {};
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    // 1. Parsowanie jednostek polskich (na końcu i na początku)
+    const pTrail = ctx.App.parseIngredientToken('Kabanosy 0,5 paczki');
+    const pLead = ctx.App.parseIngredientToken('0,5 paczki Kabanosy');
+    assert.strictEqual(pTrail.qty, 0.5);
+    assert.strictEqual(pTrail.unit, 'paczka');
+    assert.strictEqual(pTrail.normName, 'kabanosy');
+    assert.strictEqual(pLead.qty, 0.5);
+    assert.strictEqual(pLead.unit, 'paczka');
+    assert.strictEqual(pLead.normName, 'kabanosy');
+
+    // 2. Sumowanie przez 4 dni -> 2 paczki Kabanosy, przez 10 dni -> 5 paczek Kabanosy
+    const agg4 = ctx.App.aggregateIngredients([
+      { rawIngredients: 'Kabanosy 0,5 paczki' },
+      { rawIngredients: '0,5 paczki Kabanosy' },
+      { rawIngredients: '0,5 paczki Kabanosy' },
+      { rawIngredients: 'Kabanosy 0,5 paczki' }
+    ]);
+    assert.strictEqual(agg4.length, 1);
+    assert.strictEqual(agg4[0].qty, 2);
+    assert.strictEqual(agg4[0].label, '2 paczki Kabanosy');
+
+    const tenDays = Array.from({ length: 10 }, () => ({ rawIngredients: '0,5 paczki Kabanosy' }));
+    const agg10 = ctx.App.aggregateIngredients(tenDays);
+    assert.strictEqual(agg10[0].qty, 5);
+    assert.strictEqual(agg10[0].label, '5 paczek Kabanosy');
+
+    // 3. Dodanie składnika przez pola ilość + jednostka + nazwa w modalu dania
+    ctx.App.openDishModal(null);
+    const modalHtml = ctx._elements.get('modalRoot').innerHTML;
+    assert.ok(modalHtml.includes('id="modalIngQtyInput"') && modalHtml.includes('id="modalIngUnitInput"'), 'Modal musi mieć pola ilości i jednostki');
+
+    ctx.document.getElementById('modalIngQtyInput').value = '0,5';
+    ctx.document.getElementById('modalIngUnitInput').value = 'paczka';
+    ctx.document.getElementById('modalIngAddInput').value = 'Kabanosy';
+    ctx.App.addModalIngredientFromInput();
+    assert.deepStrictEqual([...ctx.App.modalIngredients], ['0,5 paczki Kabanosy']);
+
+    // 4. Edycja ilości w wierszu (0,5 -> 1) aktualizuje odmianę jednostki
+    ctx.App.updateModalIngredientPart(0, 'qty', '1');
+    assert.deepStrictEqual([...ctx.App.modalIngredients], ['1 paczka Kabanosy']);
+
+    // 5. Lista zakupów z 4 dni w mealPlan poprawnie wylicza 2 paczki Kabanosy
+    ctx.Store.state.mealsConfig.shoppingDays = [2, 5]; // Środa i Sobota (Sob..Wt = 4 dni)
+    ctx.Store.state.mealsConfig.windowMode = 'from_today';
+    ['dow_5', 'dow_6', 'dow_0', 'dow_1'].forEach(dk => {
+      ctx.App.setMealSlotData(dk, 'breakfast', 'Jajko + kiełbaska', '0,5 paczki Kabanosy', true);
+    });
+    // 2027-01-02 to sobota (dow 5), następne zakupy we środę 2027-01-06 -> okno 4 dni (sob, nd, pn, wt)
+    const shop = ctx.App.getShoppingListForDate('2027-01-02');
+    assert.strictEqual(shop.days.length, 4);
+    const cab = shop.items.find(it => it.name.toLowerCase() === 'kabanosy');
+    assert.ok(cab && cab.qty === 2 && cab.label === '2 paczki Kabanosy', 'Lista zakupów na 4 dni powinna wyliczyć 2 paczki Kabanosy');
+
+    passed++;
+    console.log(`  ✅ ${ingQtyUnitsName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: ingQtyUnitsName, err });
+    console.error(`  ❌ ${ingQtyUnitsName}`);
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 

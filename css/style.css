@@ -2463,15 +2463,37 @@ button { cursor: pointer; }
 
 .ing-add-bar {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
   margin-bottom: 8px;
 }
 
 .ing-add-bar .input-clean {
-  flex: 1;
   min-width: 0;
   font-size: 0.84rem;
+}
+
+.ing-qty-input {
+  width: 68px;
+  flex: 0 0 68px;
+  text-align: center;
+  font-weight: 700;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.ing-unit-select {
+  width: 92px;
+  flex: 0 0 92px;
+  font-weight: 600;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.ing-name-input {
+  flex: 1 1 150px;
+  min-width: 120px;
 }
 
 .ing-reminders-list {
@@ -2517,6 +2539,41 @@ button { cursor: pointer; }
   border: 1.8px solid var(--accent);
   flex-shrink: 0;
   opacity: 0.8;
+}
+
+.ing-row-qty {
+  width: 54px;
+  flex: 0 0 54px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-alt);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-align: center;
+  padding: 4px 4px;
+  outline: none;
+}
+
+.ing-row-qty:focus,
+.ing-row-unit:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.ing-row-unit {
+  width: 78px;
+  flex: 0 0 78px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-alt);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 2px;
+  outline: none;
 }
 
 .ing-reminder-input {
