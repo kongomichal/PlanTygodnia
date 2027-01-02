@@ -2383,6 +2383,56 @@ button { cursor: pointer; }
   white-space: nowrap;
 }
 
+.dishes-cat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.dishes-cat-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text-main);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.dishes-cat-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+
+.dishes-cat-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.22);
+}
+
+.dishes-cat-count {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  color: inherit;
+}
+
+.dishes-cat-btn.active .dishes-cat-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
 .dishes-lib-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));

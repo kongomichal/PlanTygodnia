@@ -447,16 +447,31 @@ const Store = {
       }
     });
 
+    const VALID_DISH_CATS = ['breakfast', 'lunch', 'dinner', 'snack'];
+    const rawMealPlan = (s.mealPlan && typeof s.mealPlan === 'object') ? s.mealPlan : {};
+    const inferredCatByDishId = {};
+    Object.values(rawMealPlan).forEach(dayObj => {
+      if (!dayObj || typeof dayObj !== 'object') return;
+      VALID_DISH_CATS.forEach(slot => {
+        const entry = dayObj[slot];
+        if (entry && typeof entry === 'object' && entry.dishId && !inferredCatByDishId[String(entry.dishId)]) {
+          inferredCatByDishId[String(entry.dishId)] = slot;
+        }
+      });
+    });
+
     if (!Array.isArray(s.dishes)) s.dishes = [];
     s.dishes = s.dishes.filter(d => d && typeof d === 'object' && d.id && String(d.name || '').trim()).map(d => ({
       id: String(d.id),
       name: String(d.name || '').trim(),
       ingredients: String(d.ingredients || '').trim(),
+      category: VALID_DISH_CATS.includes(d.category)
+        ? d.category
+        : (inferredCatByDishId[String(d.id)] || 'lunch'),
       createdAt: Number(d.createdAt) || 1,
       ...(d.updatedAt ? { updatedAt: Number(d.updatedAt) } : {})
     }));
 
-    const rawMealPlan = (s.mealPlan && typeof s.mealPlan === 'object') ? s.mealPlan : {};
     const cleanMealPlan = {};
     const MEAL_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
     const dateToDowKey = (dk) => {

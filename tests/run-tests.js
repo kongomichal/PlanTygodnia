@@ -2498,6 +2498,80 @@ function createDevice(mockDb) {
     console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
   }
 
+  // 45. Kategorie dań w bazie dań (Śniadanie, Obiad, Kolacja, Przekąski) (v25.0)
+  const dishCatsName = 'Kategorie dań (Śniadanie, Obiad, Kolacja, Przekąski): normalizacja, zapis, filtrowanie i Store.merge';
+  try {
+    const ctx = createSandbox();
+    const raw = ctx.Seed.build();
+    delete raw._isSeedOnly;
+    raw.dishes = [
+      { id: 'd_inf', name: 'Owsianka bananowa', ingredients: 'płatki owsiane\nbanan', createdAt: 10 },
+      { id: 'd_def', name: 'Kurczak z ryżem', ingredients: 'kurczak\nryż', createdAt: 20 }
+    ];
+    raw.mealPlan = {
+      dow_0: {
+        breakfast: { title: 'Owsianka bananowa', ingredients: 'płatki owsiane\nbanan', dishId: 'd_inf' }
+      }
+    };
+    ctx.Store.state = ctx.Store.normalizeState(raw);
+    ctx.Store.rebaseline();
+
+    // 1. normalizeState wnioskuje kategorię z mealPlan, a bez wpisu daje domyślnie 'lunch'
+    assert.strictEqual(ctx.Store.state.dishes.find(d => d.id === 'd_inf').category, 'breakfast');
+    assert.strictEqual(ctx.Store.state.dishes.find(d => d.id === 'd_def').category, 'lunch');
+
+    // 2. Dodanie nowego posiłku przez setMealSlotData zapisuje kategorię zgodną ze slotem
+    ctx.App.setMealSlotData('dow_1', 'breakfast', 'Jajecznica', '3 jajka\nmasło', true, '');
+    const scrambled = ctx.Store.state.dishes.find(d => d.name === 'Jajecznica');
+    assert.ok(scrambled, 'Nowe danie ze slotu powinno zapisać się w bazie');
+    assert.strictEqual(scrambled.category, 'breakfast');
+
+    // 3. saveDish zapisuje wybraną kategorię 'snack' i Store.merge ją zachowuje
+    ctx.App.saveDish(null, {
+      name: { value: 'Jogurt z owocami' },
+      category: { value: 'snack' },
+      ingredients: { value: 'jogurt grecki\njagody' }
+    });
+    const snackDish = ctx.Store.state.dishes.find(d => d.name === 'Jogurt z owocami');
+    assert.ok(snackDish && snackDish.category === 'snack', 'saveDish powinien zapisać kategorię snack');
+
+    const remoteCopy = JSON.parse(JSON.stringify(ctx.Store.state));
+    const localOld = JSON.parse(JSON.stringify(ctx.Store.state));
+    localOld.dishes = localOld.dishes.filter(d => d.id !== snackDish.id);
+    const merged = ctx.Store.merge(localOld, remoteCopy);
+    assert.strictEqual(merged.dishes.find(d => d.name === 'Jogurt z owocami')?.category, 'snack', 'Store.merge powinien zachować kategorię dania');
+
+    // 4. renderMeals pokazuje wszystkie 4 przyciski kategorii i filtruje listę dań po klikniętej kategorii
+    ctx.App.setDishesCategory('breakfast');
+    const htmlBreakfast = ctx._elements.get('mealsModuleRoot').innerHTML;
+    assert.ok(htmlBreakfast.includes('Śniadanie'), 'Brak przycisku Śniadanie');
+    assert.ok(htmlBreakfast.includes('Obiad'), 'Brak przycisku Obiad');
+    assert.ok(htmlBreakfast.includes('Kolacja'), 'Brak przycisku Kolacja');
+    assert.ok(htmlBreakfast.includes('Przekąski'), 'Brak przycisku Przekąski');
+    assert.ok(htmlBreakfast.includes('Owsianka bananowa') && htmlBreakfast.includes('Jajecznica'));
+    assert.ok(!htmlBreakfast.includes('dish-lib-card">\n                <div>\n                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">\n                    <div style="font-weight:800; font-size:0.86rem;">🍳 Jogurt z owocami'));
+
+    ctx.App.setDishesCategory('snack');
+    const htmlSnack = ctx._elements.get('mealsModuleRoot').innerHTML;
+    const libSnackSection = htmlSnack.split('Moja baza dań')[1] || '';
+    assert.ok(libSnackSection.includes('Jogurt z owocami'), 'W kategorii Przekąski powinno być Jogurt z owocami');
+    assert.ok(!libSnackSection.includes('Owsianka bananowa'), 'W kategorii Przekąski nie powinno być śniadań');
+    assert.ok(!libSnackSection.includes('Kurczak z ryżem'), 'W kategorii Przekąski nie powinno być obiadów');
+
+    ctx.App.setDishesCategory('dinner');
+    const htmlDinner = ctx._elements.get('mealsModuleRoot').innerHTML;
+    const libDinnerSection = htmlDinner.split('Moja baza dań')[1] || '';
+    assert.ok(libDinnerSection.includes('Brak zapisanych dań w kategorii „Kolacja”'), 'Pusta kategoria powinna pokazać komunikat');
+
+    passed++;
+    console.log(`  ✅ ${dishCatsName}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name: dishCatsName, err });
+    console.error(`  ❌ ${dishCatsName}`);
+    console.error(`     ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  }
+
   console.log(`\nWynik: ${passed}/${passed + failed} testów przeszło pomyślnie.\n`);
   if (failed > 0) {
     process.exit(1);

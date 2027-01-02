@@ -7837,6 +7837,20 @@ const App = {
     { key: 'snack', icon: '🍎', label: 'Przekąska' }
   ],
 
+  DISH_CATEGORIES: [
+    { key: 'breakfast', icon: '🍳', label: 'Śniadanie' },
+    { key: 'lunch', icon: '🍲', label: 'Obiad' },
+    { key: 'dinner', icon: '🥗', label: 'Kolacja' },
+    { key: 'snack', icon: '🍎', label: 'Przekąski' }
+  ],
+  dishesCategoryFilter: 'breakfast',
+
+  setDishesCategory(catKey) {
+    if (!this.DISH_CATEGORIES.some(c => c.key === catKey)) return;
+    this.dishesCategoryFilter = catKey;
+    this.renderMeals();
+  },
+
   mealsWeekOffset: 0,
 
   changeMealsWeek(delta) {
@@ -8489,7 +8503,12 @@ const App = {
     const slotMeta = this.MEAL_SLOTS.find(s => s.key === slotKey) || this.MEAL_SLOTS[0];
     const current = Store.state.mealPlan?.[dk]?.[slotKey] || { title: '', ingredients: '', dishId: '' };
     const currentIng = this.resolveMealIngredients(current);
-    const dishes = Store.state.dishes || [];
+    const dishes = [...(Store.state.dishes || [])].sort((a, b) => {
+      const aMatch = (a.category || 'lunch') === slotKey ? 0 : 1;
+      const bMatch = (b.category || 'lunch') === slotKey ? 0 : 1;
+      if (aMatch !== bMatch) return aMatch - bMatch;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'pl');
+    });
     const dowName = D.DOW_LONG[dowIdx];
 
     this.modalIngredients = this.parseIngredientList(currentIng);
@@ -8511,11 +8530,14 @@ const App = {
             <div>
               <div style="font-size:0.72rem; font-weight:700; color:var(--text-muted); margin-bottom:6px;">⚡ Szybki wybór z Twojej bazy dań:</div>
               <div style="display:flex; flex-wrap:wrap; gap:6px; max-height:120px; overflow-y:auto;">
-                ${dishes.map(d => `
+                ${dishes.map(d => {
+                  const catMeta = this.DISH_CATEGORIES.find(c => c.key === d.category);
+                  return `
                   <button type="button" class="btn" style="padding:4px 10px; font-size:0.74rem;" onclick="App.pickDishForMealModal('${d.id}')">
-                    🍽️ ${this.esc(d.name)}
+                    ${catMeta ? catMeta.icon : '🍽️'} ${this.esc(d.name)}
                   </button>
-                `).join('')}
+                `;
+                }).join('')}
               </div>
             </div>
           ` : ''}
@@ -8577,6 +8599,7 @@ const App = {
     }
 
     let linkedDishId = String(dishIdHint || '');
+    const validSlotCat = this.DISH_CATEGORIES.some(c => c.key === slotKey) ? slotKey : 'lunch';
     if (saveToLibrary) {
       if (!Array.isArray(Store.state.dishes)) Store.state.dishes = [];
       let existingDish = linkedDishId
@@ -8588,6 +8611,9 @@ const App = {
       if (existingDish) {
         existingDish.name = cleanTitle;
         existingDish.ingredients = cleanIng;
+        if (!this.DISH_CATEGORIES.some(c => c.key === existingDish.category)) {
+          existingDish.category = validSlotCat;
+        }
         existingDish.updatedAt = Date.now();
         linkedDishId = existingDish.id;
       } else {
@@ -8596,6 +8622,7 @@ const App = {
           id: linkedDishId,
           name: cleanTitle,
           ingredients: cleanIng,
+          category: validSlotCat,
           createdAt: Date.now()
         });
       }
@@ -8639,6 +8666,9 @@ const App = {
     const root = document.getElementById('modalRoot');
     if (!root) return;
     const existing = dishId ? (Store.state.dishes || []).find(d => d.id === dishId) : null;
+    const selectedCat = existing && this.DISH_CATEGORIES.some(c => c.key === existing.category)
+      ? existing.category
+      : (this.dishesCategoryFilter || 'breakfast');
     this.modalIngredients = this.parseIngredientList(existing ? existing.ingredients : '');
 
     root.innerHTML = `
@@ -8652,6 +8682,12 @@ const App = {
             <div>
               <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Nazwa dania:</label>
               <input type="text" name="name" class="input-clean" style="font-weight:700;" value="${this.esc(existing ? existing.name : '')}" placeholder="np. Omlet królewski, Spaghetti Bolognese..." required autofocus>
+            </div>
+            <div>
+              <label style="font-size:0.74rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Kategoria:</label>
+              <select name="category" class="input-clean" style="font-weight:700;">
+                ${this.DISH_CATEGORIES.map(c => `<option value="${c.key}" ${c.key === selectedCat ? 'selected' : ''}>${c.icon} ${c.label}</option>`).join('')}
+              </select>
             </div>
             ${this.renderModalIngredientsEditorHtml('🛒 Lista zakupów na 1 porcję / posiłek (każdy produkt osobno):', true)}
             <div style="display:flex; justify-content:flex-end; gap:8px;">
@@ -8667,6 +8703,8 @@ const App = {
   saveDish(dishId, form) {
     const name = form.name ? form.name.value.trim() : '';
     if (!name) return;
+    const rawCat = form.category ? form.category.value : (this.dishesCategoryFilter || 'breakfast');
+    const category = this.DISH_CATEGORIES.some(c => c.key === rawCat) ? rawCat : 'lunch';
     const ingredients = form.ingredients ? this.parseIngredientList(form.ingredients.value).join('\n') : this.collectModalIngredients();
     if (!Array.isArray(Store.state.dishes)) Store.state.dishes = [];
 
@@ -8675,6 +8713,7 @@ const App = {
       if (d) {
         d.name = name;
         d.ingredients = ingredients;
+        d.category = category;
         d.updatedAt = Date.now();
         // Zaktualizuj powiązane posiłki w kalendarzu posiłków
         Object.keys(Store.state.mealPlan || {}).forEach(dk => {
@@ -8694,9 +8733,11 @@ const App = {
         id: 'dsh_' + Date.now(),
         name,
         ingredients,
+        category,
         createdAt: Date.now()
       });
     }
+    this.dishesCategoryFilter = category;
     this.save();
     this.closeModal();
     this.renderAll();
@@ -8914,6 +8955,17 @@ const App = {
       </div>
 
       <!-- 3. MOJA BAZA DAŃ I GOTOWYCH LIST ZAKUPÓW -->
+      ${(() => {
+        const activeCat = this.DISH_CATEGORIES.some(c => c.key === this.dishesCategoryFilter) ? this.dishesCategoryFilter : 'breakfast';
+        const activeCatMeta = this.DISH_CATEGORIES.find(c => c.key === activeCat) || this.DISH_CATEGORIES[0];
+        const countsByCat = {};
+        this.DISH_CATEGORIES.forEach(c => { countsByCat[c.key] = 0; });
+        dishes.forEach(d => {
+          const k = this.DISH_CATEGORIES.some(c => c.key === d.category) ? d.category : 'lunch';
+          countsByCat[k]++;
+        });
+        const filteredDishes = dishes.filter(d => (this.DISH_CATEGORIES.some(c => c.key === d.category) ? d.category : 'lunch') === activeCat);
+        return `
       <div class="section-box">
         <div class="section-head">
           <div>
@@ -8925,15 +8977,28 @@ const App = {
           <button type="button" class="btn btn-primary" onclick="App.openDishModal(null)">+ Dodaj danie do bazy</button>
         </div>
 
-        ${dishes.length ? `
+        <div class="dishes-cat-tabs" role="tablist" aria-label="Kategorie dań">
+          ${this.DISH_CATEGORIES.map(cat => {
+            const isActive = cat.key === activeCat;
+            return `
+              <button type="button" role="tab" aria-selected="${isActive ? 'true' : 'false'}" class="dishes-cat-btn${isActive ? ' active' : ''}" onclick="App.setDishesCategory('${cat.key}')">
+                <span>${cat.icon}</span>
+                <span>${cat.label}</span>
+                <span class="dishes-cat-count">${countsByCat[cat.key] || 0}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        ${filteredDishes.length ? `
           <div class="dishes-lib-grid">
-            ${dishes.map(d => {
+            ${filteredDishes.map(d => {
               const ingItems = this.parseIngredientList(d.ingredients);
               return `
               <div class="dish-lib-card">
                 <div>
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                    <div style="font-weight:800; font-size:0.86rem;">🍽️ ${this.esc(d.name)}</div>
+                    <div style="font-weight:800; font-size:0.86rem;">${activeCatMeta.icon} ${this.esc(d.name)}</div>
                     ${ingItems.length ? `<span class="ing-count-badge">${ingItems.length}</span>` : ''}
                   </div>
                   ${ingItems.length ? `
@@ -8957,10 +9022,14 @@ const App = {
           </div>
         ` : `
           <div style="font-size:0.82rem; color:var(--text-dim); padding:10px 0;">
-            Twoja baza dań jest jeszcze pusta — dodaj pierwszy posiłek w kalendarzu powyżej lub kliknij „+ Dodaj danie do bazy”.
+            ${dishes.length
+              ? `Brak zapisanych dań w kategorii „${activeCatMeta.label}” — kliknij „+ Dodaj danie do bazy”, aby je dodać.`
+              : `Twoja baza dań jest jeszcze pusta — dodaj pierwszy posiłek w kalendarzu powyżej lub kliknij „+ Dodaj danie do bazy”.`}
           </div>
         `}
       </div>
+        `;
+      })()}
     `;
   },
 
